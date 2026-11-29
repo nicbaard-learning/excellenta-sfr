@@ -161,6 +161,101 @@ def test_recital_correction_must_match_exactly():
         build_recitals(OJ_SAMPLE.replace("and that prevents", "and which prevents"), ACTS["gdpr"])
 
 
+OJ_ARTICLES = """
+<div class="eli-subdivision" id="enc_1">
+ <div id="cpt_II">
+  <p class="oj-ti-section-1"><span class="oj-italic">CHAPTER II</span></p>
+  <div class="eli-title" id="cpt_II.tit_1"><p class="oj-ti-section-2"><span class="oj-bold"><span class="oj-italic">ICT risk management</span></span></p></div>
+  <div id="cpt_II.sct_I">
+   <p class="oj-ti-section-1"><span class="oj-expanded">Section I</span></p>
+   <div class="eli-subdivision" id="art_5">
+    <p class="oj-ti-art">Article&nbsp;5</p>
+    <div class="eli-title" id="art_5.tit_1"><p class="oj-sti-art">Governance</p></div>
+    <div id="005.001"><p class="oj-normal">1.&nbsp;&nbsp;&nbsp;Entities shall:</p>
+     <table><colgroup><col><col></colgroup><tbody><tr>
+      <td><p class="oj-normal">(a)</p></td>
+      <td><p class="oj-normal">cover:</p>
+       <table><tbody><tr><td><p class="oj-normal">(i)</p></td>
+        <td><p class="oj-normal">risk&nbsp;<a id="ntc1-X-E0001">(<span class="oj-super oj-note-tag">1</span>)</a>;</p></td></tr></tbody></table>
+      </td></tr></tbody></table>
+     <table><tbody><tr><td><p class="oj-normal">(b)</p></td><td><p class="oj-normal">report.</p></td></tr></tbody></table>
+    </div>
+    <div id="005.002"><p class="oj-normal">2.&nbsp;&nbsp;&nbsp;Second.</p></div>
+   </div>
+  </div>
+ </div>
+</div>
+<p class="oj-note"><a id="ntr1-X-E0001">(<span class="oj-super">1</span>)</a>&nbsp;&nbsp;<a>OJ L 1, 1.1.2020, p. 1</a>.</p>
+"""
+
+
+def test_oj_articles_layout_sections_and_notes():
+    items = build_requirements(OJ_ARTICLES, ACTS["dora"])
+    assert [(i["ref"], i["kind"], i.get("parent_ref")) for i in items] == [
+        ("ch2", "chapter", None), ("ch2-s1", "part", "ch2"), ("art5", "article", "ch2-s1"),
+    ]
+    assert items[0]["title"] == "ICT risk management"
+    assert items[1]["title"] == "Section 1"
+    assert items[2]["title"] == "Governance"
+    assert items[2]["text"] == (
+        "1. Entities shall:\n"
+        "    (a) cover:\n"
+        "        (i) risk (1);\n"
+        "    (b) report.\n"
+        "2. Second.\n"
+        "\n"
+        "(1) OJ L 1, 1.1.2020, p. 1."
+    )
+
+
+DORA_PAGE = SOURCES_DIR / ACTS["dora"]["html"]
+
+
+@pytest.fixture(scope="module")
+def dora():
+    if not DORA_PAGE.exists():
+        pytest.skip(f"not saved: {DORA_PAGE}")
+    html, recitals = read_sources(ACTS["dora"])
+    return build_file(html, ACTS["dora"], recitals)
+
+
+def test_dora_has_every_recital_chapter_and_article(dora):
+    reqs = dora["requirements"]
+    assert [r["number"] for r in reqs if r["kind"] == "recital"] == [str(n) for n in range(1, 107)]
+    assert [r["number"] for r in reqs if r["kind"] == "chapter"] == [
+        "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"
+    ]
+    articles = [r for r in reqs if r["kind"] == "article"]
+    assert [a["number"] for a in articles] == [str(n) for n in range(1, 65)]
+    assert all(a["title"] and a["text"] for a in articles)
+    _validate(dora, "dora")
+
+
+def test_dora_text_is_clean(dora):
+    by_ref = {r["ref"]: r for r in dora["requirements"]}
+    assert by_ref["art1"]["text"].startswith("1. In order to achieve a high common level of digital operational")
+    assert "    (a) requirements applicable to financial entities in relation to:" in by_ref["art1"]["text"]
+    assert "        (i) information and communication technology (ICT) risk management;" in by_ref["art1"]["text"]
+    assert not by_ref["art1"]["text"].startswith("Article")
+    assert by_ref["art64"]["text"].endswith("It shall apply from 17 January 2025.")
+    assert "Section 1: " in by_ref["ch5-s1"]["title"] and "ICT third-party risk" in by_ref["ch5-s1"]["title"]
+    assert by_ref["art28"]["parent_ref"] == "ch5-s1"
+    for r in dora["requirements"]:
+        for marker in ("\xa0", "  )", "( ", "Article\xa0"):
+            assert marker not in (r.get("text") or "") + (r.get("title") or ""), (r["ref"], marker)
+        # no list label left on a line of its own
+        for line in (r.get("text") or "").split("\n"):
+            assert not (line.strip().startswith("(") and line.strip().endswith(")") and len(line.strip()) < 7
+                        and r["kind"] == "article" and not line.strip()[1:-1].isdigit()), (r["ref"], line)
+
+
+def test_shipped_dora_file_matches_source(dora):
+    path = REQUIREMENTS_DIR / ACTS["dora"]["out"]
+    if not path.exists():
+        pytest.skip("data/requirements/dora.json not built yet (python -m app.importers.eurlex dora)")
+    assert json.loads(path.read_text(encoding="utf-8")) == dora
+
+
 GDPR_PAGES = [SOURCES_DIR / ACTS["gdpr"]["html"], SOURCES_DIR / ACTS["gdpr"]["recitals_html"]]
 
 

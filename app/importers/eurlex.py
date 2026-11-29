@@ -74,13 +74,38 @@ ACTS: dict[str, dict] = {
             "authentic."
         ),
     },
+    # DORA has no consolidated text on EUR-Lex: articles and recitals both come from the OJ page.
+    "dora": {
+        "html": "dora/dora-oj.html",
+        "out": "dora.json",
+        "framework_code": "EU-DORA",
+        "instrument": "Regulation",
+        "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554",
+        "version_label": "Official Journal text, OJ L 333, 27.12.2022, p. 1 (CELEX 32022R2554)",
+        # Art 64: applies from 17 January 2025.
+        "effective_from": "2025-01-17",
+        "recitals_html": "dora/dora-oj.html",
+        "recitals_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022R2554",
+        "recitals_version_label": "Official Journal text, OJ L 333, 27.12.2022, p. 1 (CELEX 32022R2554)",
+        "recital_corrections": {},
+        "licence_name": "Commission Decision 2011/833/EU (reuse of Commission documents)",
+        "licence_url": "https://eur-lex.europa.eu/eli/dec/2011/833/oj",
+        "attribution": (
+            "© European Union, https://eur-lex.europa.eu, 1998–2026. Regulation (EU) 2022/2554 of the "
+            "European Parliament and of the Council of 14 December 2022 on digital operational resilience "
+            "for the financial sector (OJ L 333, 27.12.2022, p. 1), "
+            "https://eur-lex.europa.eu/eli/reg/2022/2554/oj. Reused under Commission Decision 2011/833/EU. "
+            "Split into recitals, chapters and articles for display; wording unchanged. Only the "
+            "Official Journal text is authentic."
+        ),
+    },
 }
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 _BLOCK = {"p", "div", "table", "tbody", "tr", "td", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6"}
 _SKIP_TAGS = {"script", "style", "template", "i"}
 # EUR-Lex furniture that isn't part of the legal text.
-_SKIP_CLASSES = {"modref", "arrow", "anchorarrow", "eli-title", "title-article-norm"}
+_SKIP_CLASSES = {"modref", "arrow", "anchorarrow", "eli-title", "title-article-norm", "oj-ti-art"}
 # Inline change markers: ►B, ►C1, ►M2, ◄
 _CHANGE_MARKER = re.compile(r"[►▼◄](?:\s*[A-Z]\d*)?")
 
@@ -172,8 +197,32 @@ def _attach(label: str, lines: list[str], indent: str) -> list[str]:
     return [f"{indent}{label} {lines[0].lstrip()}", *lines[1:]]
 
 
-def render(node: Node, indent: str = "") -> list[str]:
-    """Plain-text lines for a block of EUR-Lex legal text."""
+def _render_table(table: Node, indent: str) -> list[str]:
+    """An Official Journal list: each row is "(a)" | text, joined into "(a) text"."""
+    lines: list[str] = []
+    rows = []
+    for ch in table.children:
+        if isinstance(ch, Node) and ch.tag == "tr":
+            rows.append(ch)
+        elif isinstance(ch, Node) and ch.tag in ("tbody", "thead"):
+            rows.extend(c for c in ch.children if isinstance(c, Node) and c.tag == "tr")
+    for tr in rows:
+        cells = [c for c in tr.children if isinstance(c, Node) and c.tag == "td"]
+        if len(cells) == 2:
+            label = _clean(inline_text(cells[0]))
+            body = render(cells[1], indent + INDENT, tables="cell")
+            lines.extend(_attach(label, body, indent) if label else body)
+        else:
+            for cell in cells:
+                lines.extend(render(cell, indent, tables="cell"))
+    return lines
+
+
+def render(node: Node, indent: str = "", tables: bool | str = False) -> list[str]:
+    """Plain-text lines for a block of EUR-Lex legal text.
+
+    tables=True reads two-column tables as list points (Official Journal layout).
+    """
     lines: list[str] = []
     buf: list[str] = []
     label: str | None = None
@@ -201,13 +250,18 @@ def render(node: Node, indent: str = "") -> list[str]:
             # Paragraph number ("1.") followed by the paragraph's block.
             flush()
             label = _clean(inline_text(ch))
+        elif tables and ch.tag == "table":
+            flush()
+            # OJ lists sit beside their lead-in line, not inside it: indent them under it.
+            # (Inside a list point, tables="cell": its text is already indented.)
+            lines.extend(_render_table(ch, indent + INDENT if lines and tables is True else indent))
         elif ch.tag in _BLOCK:
             flush()
             if label:
-                lines.extend(_attach(label, render(ch, indent + INDENT), indent))
+                lines.extend(_attach(label, render(ch, indent + INDENT, tables), indent))
                 label = None
             else:
-                lines.extend(render(ch, indent))
+                lines.extend(render(ch, indent, tables))
         else:
             buf.append(_inline_child(ch))
     flush()
@@ -230,6 +284,15 @@ def _heading(div: Node, cls: str) -> str:
     return _clean(inline_text(p)) if p else ""
 
 
+def _division_title(div: Node, cls: str) -> str:
+    """Title of a chapter or section: EUR-Lex consolidated class, else the OJ "<id>.tit_1" block."""
+    title = _heading(div, cls)
+    if title:
+        return title
+    tit = next((c for c in div.children if isinstance(c, Node) and c.attrs.get("id", "").endswith(".tit_1")), None)
+    return _clean(inline_text(tit)) if tit else ""
+
+
 def _footnotes(root: Node) -> dict[str, str]:
     """Footnote id ("E0001") -> "(1) text"."""
     notes = {}
@@ -245,6 +308,7 @@ def build_requirements(html: str, act: dict) -> list[dict]:
     """Chapters, sections and articles in document order, as importer items."""
     root = parse_html(html)
     notes = _footnotes(root)
+    oj_notes = _oj_notes(root)
     instrument = act["instrument"]
     items: list[dict] = []
 
@@ -254,21 +318,23 @@ def build_requirements(html: str, act: dict) -> list[dict]:
                 continue
             el_id = ch.attrs.get("id", "")
             m_cpt = re.fullmatch(r"cpt_([IVXLC]+)", el_id)
-            m_sct = re.fullmatch(r"cpt_([IVXLC]+)\.sct_(\d+)", el_id)
+            m_sct = re.fullmatch(r"cpt_([IVXLC]+)\.sct_(\d+|[IVXLC]+)", el_id)
             m_art = re.fullmatch(r"art_(\d+)", el_id)
             if m_cpt:
                 ref = f"ch{_roman_to_int(m_cpt.group(1))}"
                 items.append({
                     "ref": ref, "instrument": instrument, "kind": "chapter",
-                    "number": m_cpt.group(1), "title": _heading(ch, "title-division-2"),
+                    "number": m_cpt.group(1), "title": _division_title(ch, "title-division-2"),
                 })
                 walk(ch, ref)
             elif m_sct:
-                ref = f"ch{_roman_to_int(m_sct.group(1))}-s{m_sct.group(2)}"
-                title = _heading(ch, "title-division-2")
+                sct = m_sct.group(2)
+                sct_no = str(_roman_to_int(sct)) if sct.isalpha() else sct  # OJ numbers sections "I", "II"
+                ref = f"ch{_roman_to_int(m_sct.group(1))}-s{sct_no}"
+                title = _division_title(ch, "title-division-2")
                 items.append({
                     "ref": ref, "instrument": instrument, "kind": "part", "number": None,
-                    "title": f"Section {m_sct.group(2)}: {title}" if title else f"Section {m_sct.group(2)}",
+                    "title": f"Section {sct_no}: {title}" if title else f"Section {sct_no}",
                     "parent_ref": parent_ref,
                 })
                 walk(ch, ref)
@@ -278,13 +344,20 @@ def build_requirements(html: str, act: dict) -> list[dict]:
                     (c for c in ch.children if isinstance(c, Node) and c.attrs.get("id") == f"art_{number}.tit_1"),
                     None,
                 )
-                text = "\n".join(render(ch))
+                text = "\n".join(render(ch, tables=True))
                 cited = [
                     a.attrs["id"][len("src."):] for a in ch.iter()
                     if a.tag == "a" and a.attrs.get("id", "").startswith("src.")
                 ]
                 if cited:
                     text += "\n\n" + "\n".join(notes[c] for c in cited if c in notes)
+                # Official Journal footnotes ("ntc4-…" in the text, "ntr4-…" at the foot of the page).
+                oj_cited = [
+                    a.attrs["id"] for a in ch.iter()
+                    if a.tag == "a" and a.attrs.get("id", "").startswith("ntc") and a.attrs["id"] in oj_notes
+                ]
+                if oj_cited:
+                    text += "\n\n" + "\n".join(oj_notes[c] for c in oj_cited)
                 items.append({
                     "ref": f"art{number}", "instrument": instrument, "kind": "article",
                     "number": number, "parent_ref": parent_ref,
