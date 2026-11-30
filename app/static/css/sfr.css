@@ -139,6 +139,31 @@ td.scf-id { font-family: "SF Mono", "Cascadia Code", monospace; font-weight: 600
 .control-meta dt { font-size: 11px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.03em; }
 .control-meta dd { font-size: 13px; margin-bottom: 8px; }
 
+/* ── Framework text search ────────────────────────────────────── */
+.fw-search { display: flex; align-items: center; gap: 6px; flex: 1; max-width: 420px; margin: 0 16px; font-weight: 400; }
+.fw-search input {
+  flex: 1; min-width: 0; padding: 6px 12px;
+  border: 1px solid var(--border); border-radius: 6px;
+  font-size: 13px; font-family: inherit; background: var(--surface); color: var(--text);
+}
+.fw-search input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,0.15); }
+.fw-search-btn {
+  width: 30px; height: 30px; padding: 0; font-size: 11px; line-height: 1; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-muted);
+}
+.fw-search-btn:hover:not(:disabled) { background: var(--bg); color: var(--text); }
+.fw-search-btn:disabled { opacity: 0.45; cursor: default; }
+.fw-search-count { font-size: 13px; color: var(--text); white-space: nowrap; min-width: 72px; text-align: center; }
+.fw-float {
+  position: fixed; right: 24px; bottom: 24px; z-index: 50;
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.18);
+}
+.fw-float[hidden] { display: none; }
+mark.fw-hit { background: #fef08a; color: inherit; padding: 0 1px; border-radius: 2px; }
+mark.fw-hit.fw-current { background: #fb923c; }
+
 /* ── Compare form ─────────────────────────────────────────────── */
 .form-group { margin-bottom: 16px; }
 .form-group label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }

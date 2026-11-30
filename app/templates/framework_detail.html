@@ -51,6 +51,9 @@
 <div class="card" style="margin-bottom:16px;">
   <div class="card-header">
     <span>{{ fw.code }} text</span>
+    <span class="fw-search">
+      <input type="search" id="fw-search" placeholder="Search this text…" aria-label="Search {{ fw.code }} text" autocomplete="off">
+    </span>
     <span style="font-size:12px;color:var(--text-muted);">Not the official text – see source and licence below</span>
   </div>
   <div class="card-body">
@@ -75,7 +78,7 @@
           <div style="padding:4px 12px 8px;">
           {% if r.text %}<p style="font-size:13px;white-space:pre-wrap;">{{ r.text }}</p>{% endif %}
       {% else %}
-        <details id="{{ r.ref }}" style="margin:0 0 6px 12px;">
+        <details id="{{ r.ref }}" class="fw-prov" style="margin:0 0 6px 12px;">
           <summary style="cursor:pointer;font-size:13px;">
             {% if r.kind in ["section", "regulation", "article"] or r.number %}
             <strong>{% if r.kind == "section" %}s{% elif r.kind == "regulation" %}r{% elif r.kind == "article" %}Art {% elif r.kind == "recital" %}Recital {% elif r.kind == "form" %}Form {% endif %}{{ r.number or r.ref }}</strong>
@@ -105,6 +108,11 @@
     {% for _ in range(ns.n) %}</div></details>{% endfor %}
   </div>
 </div>
+<div id="fw-float" class="fw-float" style="display:none;position:fixed;right:24px;bottom:24px;z-index:50;align-items:center;gap:8px;padding:8px 10px;background:#fff;border:1px solid #dee2e6;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,0.18);">
+  <button type="button" id="fw-prev" class="fw-search-btn" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled>&#9650;</button>
+  <span id="fw-search-count" class="fw-search-count"></span>
+  <button type="button" id="fw-next" class="fw-search-btn" title="Next match (Enter)" aria-label="Next match" disabled>&#9660;</button>
+</div>
 <script>
   // Open the collapsed section(s) holding a provision when linked by #ref
   (function () {
@@ -115,6 +123,94 @@
     }
     window.addEventListener("hashchange", reveal);
     reveal();
+
+    // Search: show only matching provisions (and the sections holding them), opening those that match
+    var box = document.getElementById("fw-search"), count = document.getElementById("fw-search-count");
+    var provs = Array.prototype.slice.call(document.querySelectorAll("details.fw-prov"));
+    var secs = Array.prototype.slice.call(document.querySelectorAll("details.fw-section"));
+    var prevBtn = document.getElementById("fw-prev"), nextBtn = document.getElementById("fw-next");
+    var floater = document.getElementById("fw-float");
+    var root = box.closest(".card").querySelector(".card-body");
+    var opened = [], marks = [], cur = -1;
+
+    function clearMarks() {
+      var ms = root.querySelectorAll("mark.fw-hit");
+      Array.prototype.forEach.call(ms, function (m) {
+        var parent = m.parentNode;
+        parent.replaceChild(document.createTextNode(m.textContent), m);
+        parent.normalize();
+      });
+      marks = []; cur = -1;
+    }
+    function highlight(words) {
+      var re = new RegExp("(" + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")", "gi");
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+      var nodes = [], n;
+      while ((n = walker.nextNode())) {
+        if (n.parentElement.closest("[hidden]")) continue;
+        re.lastIndex = 0;
+        if (re.test(n.nodeValue)) nodes.push(n);
+      }
+      nodes.forEach(function (node) {
+        var parts = node.nodeValue.split(re), frag = document.createDocumentFragment();
+        parts.forEach(function (part, i) {
+          if (i % 2) { var m = document.createElement("mark"); m.className = "fw-hit"; m.textContent = part; frag.appendChild(m); }
+          else if (part) frag.appendChild(document.createTextNode(part));
+        });
+        node.parentNode.replaceChild(frag, node);
+      });
+      marks = Array.prototype.slice.call(root.querySelectorAll("mark.fw-hit"));
+    }
+    function show(i) {
+      if (!marks.length) return;
+      if (cur >= 0 && marks[cur]) marks[cur].classList.remove("fw-current");
+      cur = (i + marks.length) % marks.length;
+      var m = marks[cur];
+      m.classList.add("fw-current");
+      for (var p = m.parentElement; p; p = p.parentElement) { if (p.tagName === "DETAILS") p.open = true; }
+      m.scrollIntoView({ block: "center" });
+      count.textContent = (cur + 1) + " of " + marks.length;
+    }
+    function search() {
+      var q = box.value.trim().toLowerCase();
+      clearMarks();
+      opened.forEach(function (d) { d.open = false; });
+      opened = [];
+      prevBtn.disabled = nextBtn.disabled = true;
+      floater.style.display = q ? "flex" : "none";
+      if (!q) {
+        provs.concat(secs).forEach(function (d) { d.hidden = false; });
+        count.textContent = "";
+        return;
+      }
+      var words = q.split(/\s+/), hits = 0;
+      provs.forEach(function (d) {
+        var t = d.textContent.toLowerCase();
+        var ok = words.every(function (w) { return t.indexOf(w) !== -1; });
+        d.hidden = !ok;
+        if (ok) {
+          hits++;
+          for (var p = d; p; p = p.parentElement) {
+            if (p.tagName === "DETAILS" && !p.open) { p.open = true; opened.push(p); }
+          }
+        }
+      });
+      secs.forEach(function (s) { s.hidden = !s.querySelector("details.fw-prov:not([hidden])"); });
+      highlight(words);
+      if (marks.length) {
+        prevBtn.disabled = nextBtn.disabled = false;
+        cur = -1;
+        show(0);
+      } else {
+        count.textContent = "No matches";
+      }
+    }
+    box.addEventListener("input", search);
+    nextBtn.addEventListener("click", function () { show(cur + 1); });
+    prevBtn.addEventListener("click", function () { show(cur - 1); });
+    box.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); show(e.shiftKey ? cur - 1 : cur + 1); }
+    });
   })();
 </script>
 {% endif %}
