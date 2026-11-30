@@ -14,6 +14,7 @@ from sqlalchemy import inspect
 
 from app.database import SessionLocal, engine
 from app.importers.requirements import REQUIREMENTS_DIR, _validate, import_requirements
+from app.models.requirement import FrameworkRequirement
 from app.models.framework import Framework
 from app.models.mapping import ControlMapping
 from app.services.framework_service import FrameworkService, provision_number
@@ -33,6 +34,12 @@ from app.services.framework_service import FrameworkService, provision_number
         ("Article 5(1)(b)", "5"),
         ("3A", "3A"),
         ("19a(2)", "19A"),
+        ("GV.OC-01", "GV.OC-01"),
+        ("pr.ds-10 ", "PR.DS-10"),
+        ("GV.OC", "GV.OC"),
+        ("DE", "DE"),
+        ("Ch 3", None),
+        ("GV.OC-1", None),
         ("Chapter 3", None),
         ("", None),
         (None, None),
@@ -230,6 +237,26 @@ def test_every_popia_mapping_names_a_section(session, popia):
     assert refs, "no SCF mappings for POPIA"
     unparsed = sorted(r for r in refs if not provision_number(r))
     assert not unparsed, f"SCF refs with no section number: {unparsed[:20]}"
+
+
+@needs_db
+@pytest.mark.parametrize("code", ["NIST-CSF", "EMEA-UK-CYBER-ESSENTIALS"])
+def test_scf_refs_match_loaded_provisions(session, code):
+    """Every SCF reference for these frameworks should land on a loaded provision (shows unmatched ones)."""
+    fw = session.query(Framework).filter(Framework.code == code).first()
+    if fw is None:
+        pytest.skip(f"{code} not loaded")
+    numbers = {
+        r.number.upper() for r in session.query(FrameworkRequirement).filter(
+            FrameworkRequirement.framework_id == fw.id
+        ) if r.number
+    }
+    refs = {
+        r for (r,) in session.query(ControlMapping.mapped_control_id).filter(ControlMapping.framework_id == fw.id)
+    }
+    assert refs, f"no SCF mappings for {code}"
+    unmatched = sorted(r for r in refs if provision_number(r) not in numbers)
+    assert not unmatched, f"{len(unmatched)} of {len(refs)} SCF refs match no provision, e.g. {unmatched[:15]}"
 
 
 @needs_db

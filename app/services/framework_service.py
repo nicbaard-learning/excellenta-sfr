@@ -23,16 +23,31 @@ _PROVISION_NUMBER = re.compile(
 )
 
 
+# NIST CSF 2.0 ids at all three levels: "GV" (function), "GV.OC" (category), "GV.OC-01" (subcategory).
+_CSF_ID = re.compile(r"^\s*((?:GV|ID|PR|DE|RS|RC)(?:\.[A-Z]{2}(?:-\d{2})?)?)(?![\w.-])", re.IGNORECASE)
+
+
 def provision_number(mapped_ref: str | None) -> str | None:
     """The section/article number an SCF mapping reference points at.
 
     "19(1)(a)" -> "19", "Sec 22" -> "22", "Art. 33(1)" -> "33", "s 3A" -> "3A".
-    Returns None when the reference doesn't start with a number.
+    A NIST CSF id is returned as is: "gv.oc-01" -> "GV.OC-01", "DE.AE" -> "DE.AE".
+    Returns None when the reference doesn't start with a number or such an id.
     """
     if not mapped_ref:
         return None
     m = _PROVISION_NUMBER.match(mapped_ref)
+    if m:
+        return m.group(1).upper()
+    m = _CSF_ID.match(mapped_ref)
     return m.group(1).upper() if m else None
+
+
+def _is_mappable(req) -> bool:
+    """Sections and articles take SCF mappings by number; CSF functions/categories by their id."""
+    if not req.number:
+        return False
+    return req.kind in MAPPABLE_KINDS or bool(_CSF_ID.fullmatch(req.number))
 
 
 _PROVISION_QUERY = re.compile(
@@ -269,9 +284,7 @@ class FrameworkService:
 
         result = []
         for req in requirements:
-            ids = by_number.get(req.number.upper(), set()) if (
-                req.number and req.kind in MAPPABLE_KINDS
-            ) else set()
+            ids = by_number.get(req.number.upper(), set()) if _is_mappable(req) else set()
             mapped = sorted((controls[i] for i in ids if i in controls), key=lambda c: c.scf_id)
             result.append({"requirement": req, "controls": mapped})
         return result
