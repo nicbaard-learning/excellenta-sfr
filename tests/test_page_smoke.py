@@ -50,6 +50,71 @@ def test_framework_and_compare_and_print_pages(popia):
         assert "<html" in r.text.lower()
 
 
+def _section_tree(html: str):
+    """(balanced, [(depth, heading text)]) for the fw-section <details> blocks."""
+    from html.parser import HTMLParser
+
+    class P(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.stack, self.found, self.bad = [], [], False
+            self._sum = None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "details":
+                sec = "fw-section" in (dict(attrs).get("class") or "")
+                self.stack.append(sec)
+                if sec:
+                    self.found.append([sum(self.stack[:-1]), ""])
+            if tag == "summary" and self.stack and self.stack[-1]:
+                self._sum = self.found[-1]
+
+        def handle_endtag(self, tag):
+            if tag == "summary":
+                self._sum = None
+            if tag == "details":
+                if not self.stack:
+                    self.bad = True
+                else:
+                    self.stack.pop()
+
+        def handle_data(self, data):
+            if self._sum is not None:
+                self._sum[1] += data
+
+    p = P()
+    p.feed(html)
+    return (not p.bad and not p.stack), [(d, " ".join(t.split())) for d, t in p.found]
+
+
+def _framework_page(code):
+    s = SessionLocal()
+    try:
+        fw = s.query(Framework).filter(Framework.code == code).first()
+        assert fw is not None, f"{code} framework missing"
+        fw_id = fw.id
+    finally:
+        s.close()
+    r = client.get(f"/frameworks/{fw_id}")
+    assert r.status_code == 200
+    return r.text
+
+
+def test_dora_sections_nest_inside_their_chapter():
+    ok, tree = _section_tree(_framework_page("EU-DORA"))
+    assert ok, "unbalanced <details>"
+    texts = [t for _, t in tree]
+    i = next(i for i, (d, t) in enumerate(tree) if t.startswith("Chapter II:"))
+    j = next(j for j in range(i + 1, len(tree)) if tree[j][1].startswith("Section 1"))
+    assert tree[i][0] == 0 and tree[j][0] == 1, texts[i:j + 1]
+
+
+def test_popia_conditions_nest_inside_parts_inside_chapters():
+    ok, tree = _section_tree(_framework_page("EMEA-ZA"))
+    assert ok, "unbalanced <details>"
+    assert max(d for d, _ in tree) >= 2, "conditions should sit two levels below their chapter"
+
+
 def test_static_rejects_path_traversal():
     r = client.get("/static/..%2f..%2fmain.py")
     assert r.status_code == 404

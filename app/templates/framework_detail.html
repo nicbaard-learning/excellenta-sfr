@@ -54,17 +54,26 @@
     <span style="font-size:12px;color:var(--text-muted);">Not the official text – see source and licence below</span>
   </div>
   <div class="card-body">
-    {% set ns = namespace(instrument=None) %}
+    {# Each chapter/part/condition heading is a collapsed section holding the provisions that follow it. #}
+    {# r.depth (from parent_ref, computed in ui.py) nests headings: Section inside Chapter, Condition inside Part. ns.n = open sections. #}
+    {% set ns = namespace(instrument=None, n=0) %}
     {% for r in requirements %}
       {% if r.instrument != ns.instrument %}
+        {% for _ in range(ns.n) %}</div></details>{% endfor %}
+        {% set ns.n = 0 %}
         {% set ns.instrument = r.instrument %}
         <h2 style="font-size:16px;margin:16px 0 8px;">{{ r.instrument }}</h2>
       {% endif %}
       {% if r.kind in ["chapter", "part", "condition"] %}
-        <h3 style="font-size:{% if r.kind == 'chapter' %}14{% else %}13{% endif %}px;margin:14px 0 6px;">
-          {% if r.number %}{{ r.kind|capitalize }} {{ r.number }}{% if r.title %}: {% endif %}{% endif %}{{ r.title or "" }}
-        </h3>
-        {% if r.text %}<p style="font-size:13px;white-space:pre-wrap;">{{ r.text }}</p>{% endif %}
+        {% set d = [r.depth, ns.n]|min %}
+        {% for _ in range(ns.n - d) %}</div></details>{% endfor %}
+        {% set ns.n = d + 1 %}
+        <details class="fw-section" style="margin:{% if d %}6px 0 6px 12px{% else %}0 0 6px{% endif %};border:1px solid var(--border, #ddd);border-radius:6px;">
+          <summary style="cursor:pointer;padding:8px 12px;font-weight:600;font-size:{% if r.kind == 'chapter' %}14{% else %}13{% endif %}px;">
+            {% if r.number %}{{ r.kind|capitalize }} {{ r.number }}{% if r.title %}: {% endif %}{% endif %}{{ r.title or "" }}
+          </summary>
+          <div style="padding:4px 12px 8px;">
+          {% if r.text %}<p style="font-size:13px;white-space:pre-wrap;">{{ r.text }}</p>{% endif %}
       {% else %}
         <details id="{{ r.ref }}" style="margin:0 0 6px 12px;">
           <summary style="cursor:pointer;font-size:13px;">
@@ -93,8 +102,21 @@
         </details>
       {% endif %}
     {% endfor %}
+    {% for _ in range(ns.n) %}</div></details>{% endfor %}
   </div>
 </div>
+<script>
+  // Open the collapsed section(s) holding a provision when linked by #ref
+  (function () {
+    function reveal() {
+      var el = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      for (var p = el; p; p = p.parentElement) { if (p.tagName === "DETAILS") p.open = true; }
+      if (el) el.scrollIntoView();
+    }
+    window.addEventListener("hashchange", reveal);
+    reveal();
+  })();
+</script>
 {% endif %}
 
 {% if related %}

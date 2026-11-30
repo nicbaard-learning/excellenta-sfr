@@ -224,6 +224,7 @@ async def framework_detail(
             "instrument": item["requirement"].instrument,
             "kind": item["requirement"].kind,
             "number": item["requirement"].number,
+            "parent_ref": item["requirement"].parent_ref,
             "title": item["requirement"].title,
             "text": item["requirement"].text,
             "status": item["requirement"].status,
@@ -234,6 +235,21 @@ async def framework_detail(
         }
         for item in svc.get_requirements(framework_id)
     ]
+    # Nesting depth of each heading (chapter/part/condition) from its parent_ref chain.
+    by_ref = {r["ref"]: r for r in requirement_list}
+    headings = {"chapter", "part", "condition"}
+
+    def _depth(r: dict) -> int:
+        depth, seen = 0, {r["ref"]}
+        parent = by_ref.get(r["parent_ref"])
+        while parent is not None and parent["kind"] in headings and parent["ref"] not in seen:
+            depth += 1
+            seen.add(parent["ref"])
+            parent = by_ref.get(parent["parent_ref"])
+        return depth
+
+    for r in requirement_list:
+        r["depth"] = _depth(r) if r["kind"] in headings else 0
     # SCF mappings are shown on every framework page, so SCF's credit goes there too.
     scf = None if fw.is_scf else svc.get_scf_framework()
 
