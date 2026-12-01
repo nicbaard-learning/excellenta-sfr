@@ -113,7 +113,7 @@ def test_framework_page_renders_text_and_credits():
     data = json.loads((REQUIREMENTS_DIR / "popia.json").read_text(encoding="utf-8"))
     reqs = [
         {"status": "in_force", "number": None, "title": None, "text": None, "status_note": None,
-         "version_label": None, "source_url": None, "controls": [], **item}
+         "version_label": None, "source_url": None, "controls": [], "depth": 0, **item}
         for item in _validate(data, "popia.json")
     ]
     reqs[[r["ref"] for r in reqs].index("s22")]["controls"] = [{"id": 1, "scf_id": "IRO-10", "title": "t"}]
