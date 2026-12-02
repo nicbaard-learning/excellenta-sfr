@@ -120,6 +120,11 @@ try:
         openapi_url="/openapi.json",
     )
 
+    # ── Site-wide key check (innermost, so CORS answers preflights first) ──
+    from app.site_auth import SiteAuthMiddleware, router as site_auth_router
+
+    app.add_middleware(SiteAuthMiddleware)
+
     # ── CORS ──────────────────────────────────────────────────────────────
     app.add_middleware(
 
@@ -176,6 +181,7 @@ try:
     # Auth flow:      GET  /oauth/authorize
     #                 POST /oauth/token
     app.include_router(oauth_router)
+    app.include_router(site_auth_router)
 
     # ── MCP (SSE transport) ──────────────────────────────────────────────
     # Mounts the Model Context Protocol server for AI-agent access.

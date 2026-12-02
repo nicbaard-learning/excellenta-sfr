@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     # ── Admin ──────────────────────────────────────────────────────────
     admin_api_key: str = ""
 
+    # ── Site-wide authentication (app/site_auth.py) ───────────────────
+    # Shared key for TPRM/GRC (X-API-Key) and the /login page. Empty = site open.
+    sfr_api_key: str = ""
+    # False = accept requests without the key but log them (rollout step);
+    # True = reject them.
+    sfr_auth_enforce: bool = False
+
     # ── GitHub update check ───────────────────────────────────────────
     # Optional token for the SCF release check. Without it, requests share
     # GitHub's 60/hour unauthenticated limit with everything else on the host IP.
