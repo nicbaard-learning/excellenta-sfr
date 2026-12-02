@@ -27,11 +27,16 @@ _PROVISION_NUMBER = re.compile(
 _CSF_ID = re.compile(r"^\s*((?:GV|ID|PR|DE|RS|RC)(?:\.[A-Z]{2}(?:-\d{2})?)?)(?![\w.-])", re.IGNORECASE)
 
 
+# NIST SP 800-53 control ids: "AC-2" (control), "AC-2(1)" (enhancement). SCF may zero-pad or space them.
+_CONTROL_ID = re.compile(r"^\s*([A-Z]{2})-0*(\d{1,2})(?:\s?\((\d{1,2})\))?(?![\w.-])", re.IGNORECASE)
+
+
 def provision_number(mapped_ref: str | None) -> str | None:
     """The section/article number an SCF mapping reference points at.
 
     "19(1)(a)" -> "19", "Sec 22" -> "22", "Art. 33(1)" -> "33", "s 3A" -> "3A".
     A NIST CSF id is returned as is: "gv.oc-01" -> "GV.OC-01", "DE.AE" -> "DE.AE".
+    A NIST 800-53 id is normalised: "ac-02 (1)" -> "AC-2(1)".
     Returns None when the reference doesn't start with a number or such an id.
     """
     if not mapped_ref:
@@ -40,14 +45,23 @@ def provision_number(mapped_ref: str | None) -> str | None:
     if m:
         return m.group(1).upper()
     m = _CSF_ID.match(mapped_ref)
-    return m.group(1).upper() if m else None
+    if m:
+        return m.group(1).upper()
+    m = _CONTROL_ID.match(mapped_ref)
+    if m:
+        return f"{m.group(1).upper()}-{int(m.group(2))}" + (f"({int(m.group(3))})" if m.group(3) else "")
+    return None
 
 
 def _is_mappable(req) -> bool:
-    """Sections and articles take SCF mappings by number; CSF functions/categories by their id."""
+    """Sections and articles take SCF mappings by number; CSF functions/categories and 800-53 controls by their id."""
     if not req.number:
         return False
-    return req.kind in MAPPABLE_KINDS or bool(_CSF_ID.fullmatch(req.number))
+    return (
+        req.kind in MAPPABLE_KINDS
+        or bool(_CSF_ID.fullmatch(req.number))
+        or bool(_CONTROL_ID.fullmatch(req.number))
+    )
 
 
 _PROVISION_QUERY = re.compile(
