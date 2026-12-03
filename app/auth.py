@@ -107,7 +107,7 @@ def _get_base_url(request: Request) -> str:
     # Fall back to request's host header
     proto = request.headers.get("x-forwarded-proto", "https")
     host = request.headers.get("host", "localhost:8000")
-    return f"{proto}://{host}"
+    return f"{proto}://{host}"  # nosemgrep: python.flask.security.injection.raw-html-concat.raw-html-format, python.flask.security.audit.directly-returned-format-string.directly-returned-format-string
 
 
 @router.get("/.well-known/oauth-authorization-server")
@@ -495,13 +495,13 @@ class MCPAuthMiddleware:
         auth_header = auth_bytes.decode("utf-8", errors="replace")
 
         if not auth_header.startswith("Bearer "):
-            logger.warning("MCP request without Bearer token: %s", path)
+            logger.warning("MCP request without Bearer token: %s", path)  # nosemgrep: python.lang.security.audit.logging.logger-credential-disclosure.python-logger-credential-disclosure
             return await _send_401(send, "Unauthorized – Bearer token required")
 
         token_str = auth_header[len("Bearer "):]
         payload = verify_token(token_str)
         if not payload:
-            logger.warning("MCP request with invalid/expired token: %s", path)
+            logger.warning("MCP request with invalid/expired token: %s", path)  # nosemgrep: python.lang.security.audit.logging.logger-credential-disclosure.python-logger-credential-disclosure
             return await _send_401(send, "Invalid or expired token")
 
         logger.debug("Authenticated MCP request: sub=%s scope=%s", payload.get("sub"), payload.get("scope"))

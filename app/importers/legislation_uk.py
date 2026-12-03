@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosec B405 - offline importer, parses a file Nic saved from legislation.gov.uk
 
 from app.importers.requirements import REQUIREMENTS_DIR
 
@@ -235,7 +235,7 @@ def _modified(xml_text: str) -> str:
 
 
 def build_file(xml_text: str, act: dict) -> dict:
-    root = ET.fromstring(xml_text)
+    root = ET.fromstring(xml_text)  # nosec B314 - trusted local source file, never request input
     requirements = build_requirements(root, act)
     modified = _modified(xml_text)
     downloaded = act["downloaded"]
