@@ -129,7 +129,7 @@ try:
     app.add_middleware(
 
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=["*"],  # nosemgrep: python.fastapi.security.wildcard-cors.wildcard-cors - open on purpose for browser MCP clients; credentials are off, key/token travel in headers
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],

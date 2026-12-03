@@ -1,0 +1,8 @@
+/health
+/login
+/logout
+/mcp
+/mcp/
+/oauth/
+/static/
+/.well-known/oauth-authorization-server
