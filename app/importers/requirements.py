@@ -102,7 +102,18 @@ def import_requirements(session: Session, data: dict, source: str = "<data>") ->
     code = data["framework_code"].strip()
     framework = session.query(Framework).filter(Framework.code == code).first()
     if framework is None:
-        raise ValueError(f"{source}: framework {code!r} not found")
+        # Only files that describe a framework not in the SCF workbook may create its row.
+        new = data.get("framework")
+        if not isinstance(new, dict) or not str(new.get("name") or "").strip():
+            raise ValueError(f"{source}: framework {code!r} not found")
+        framework = Framework(
+            code=code, name=new["name"].strip()[:255], category=new.get("category") or "framework",
+            description=new.get("description"), publisher=new.get("publisher"),
+            source_url=new.get("source_url"), is_scf=False,
+        )
+        session.add(framework)
+        session.flush()
+        logger.info("%s: framework row created", code)
 
     for key in ("licence_name", "licence_url", "attribution"):
         if key in data:

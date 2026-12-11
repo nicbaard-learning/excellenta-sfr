@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.importers.framework_codes import pinned_code
+from app.importers.framework_codes import LOCAL_ONLY_CODES, pinned_code
 from app.importers.workbook import norm_header, scf_sheet_name, sources_sheet_name
 from app.models.framework import Framework
 from app.models.jurisdiction import FrameworkJurisdiction, Jurisdiction
@@ -244,7 +244,7 @@ def sync_frameworks(session: Session, entries: list[CatalogueEntry]) -> dict[str
     # Remove frameworks the workbook no longer describes.
     catalogue_codes = set(framework_ids)
     for code, fw in by_code.items():
-        if not fw.is_scf and code not in catalogue_codes:
+        if not fw.is_scf and code not in catalogue_codes and code not in LOCAL_ONLY_CODES:
             logger.info("Removing framework %s (not a column in the SCF workbook)", code)
             session.delete(fw)
 
