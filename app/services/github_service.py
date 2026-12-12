@@ -9,6 +9,7 @@ Results are cached in memory and persisted to the latest ImportRun record.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Callable, TypeVar
 
@@ -108,6 +109,28 @@ class GitHubCheckResult:
             "error": self.error,
             "checked_at": self.checked_at,
         }
+
+
+def _release_key(tag: str | None) -> tuple[int, int] | None:
+    """(year, release) from a tag such as "2026.4", "v2026.4" or "2026.4.1"."""
+    m = re.match(r"^\s*v?(\d{4})\.(\d+)", tag or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def is_newer_release(latest_tag: str | None, loaded: str | None) -> bool:
+    """True when GitHub's latest tag is a later SCF release than the loaded one.
+
+    Patch tags (2026.4.1) count as the same release as 2026.4. Nothing loaded
+    yet means any tag is news; tags that don't parse fall back to "differs".
+    """
+    if not latest_tag:
+        return False
+    if not loaded:
+        return True
+    latest_key, loaded_key = _release_key(latest_tag), _release_key(loaded)
+    if latest_key and loaded_key:
+        return latest_key > loaded_key
+    return latest_tag.strip() != loaded.strip()
 
 
 def _fetch_or_none(fetch: Callable[[], T], what: str) -> T | None:
@@ -222,13 +245,14 @@ def check_for_updates(session: Session | None = None) -> GitHubCheckResult:
             latest_release_url = release_data.get("html_url") if release_data else None
             release_notes = release_data.get("body") if release_data else None
 
-            # Determine if an update is available
-            update_available = False
-            if current_tag and latest_tag:
-                update_available = current_tag != latest_tag
-            elif not current_tag and latest_tag:
-                # No tag stored yet, treat as update available if we have a tag
-                update_available = True
+            # An update is available when GitHub is ahead of the SCF release
+            # loaded in the database (not of the tag the last check saw).
+            from app.importers.frameworks import current_scf_version
+
+            loaded = current_scf_version(session)
+            update_available = is_newer_release(latest_tag, loaded)
+            if loaded:
+                current_tag = loaded
 
             # Persist the latest tag and commit to the ImportRun table
             if latest_tag or latest_commit:
