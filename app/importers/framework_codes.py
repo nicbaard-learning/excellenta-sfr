@@ -304,6 +304,10 @@ SUCCESSOR_FDI: dict[str, str] = {
     "apac-aus-ism-2026-june": "apac-aus-ism-2024-june",
     "apac-jpn-appi-2020": "apac-jpn-ppi-2020",
     "americas-can-osfi-self-assessment": "amaericas-can-osfi-self-assessment",
+    # SCF 2026.4
+    "general-isaca-cobit-2019": "general-cobit-2019",
+    "general-shared-assessments-sig-2027": "general-shared-assessments-sig-2025",
+    "usa-federal-nerc-cip-2026": "usa-federal-nerc-cip-2024",
 }
 
 

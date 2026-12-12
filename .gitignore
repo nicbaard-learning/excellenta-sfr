@@ -25,3 +25,6 @@ nul
 
 # Source PDFs for data/requirements (kept local, not committed)
 data/sources/
+
+# SCF release extras (PDFs, STRMs, JSON): kept local, not committed
+SCF 2026-4/
