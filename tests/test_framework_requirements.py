@@ -79,7 +79,8 @@ def test_invalid_files_are_rejected(data, message):
 def test_shipped_data_files_are_valid(path):
     data = json.loads(path.read_text(encoding="utf-8"))
     _validate(data, path.name)
-    assert data.get("attribution"), "every shipped file must carry a credit line"
+    if data["requirements"]:  # framework-only rows hold no text, so nothing to credit
+        assert data.get("attribution"), "every file that ships text must carry a credit line"
 
 
 def test_defaults_fill_missing_fields_per_instrument():

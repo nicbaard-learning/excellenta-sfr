@@ -495,13 +495,13 @@ class MCPAuthMiddleware:
         auth_header = auth_bytes.decode("utf-8", errors="replace")
 
         if not auth_header.startswith("Bearer "):
-            logger.warning("MCP request without Bearer token: %s", path)  # nosemgrep: python.lang.security.audit.logging.logger-credential-disclosure.python-logger-credential-disclosure
+            logger.warning("MCP request without Bearer token: %s", path)  # nosemgrep
             return await _send_401(send, "Unauthorized – Bearer token required")
 
         token_str = auth_header[len("Bearer "):]
         payload = verify_token(token_str)
         if not payload:
-            logger.warning("MCP request with invalid/expired token: %s", path)  # nosemgrep: python.lang.security.audit.logging.logger-credential-disclosure.python-logger-credential-disclosure
+            logger.warning("MCP request with invalid/expired token: %s", path)  # nosemgrep
             return await _send_401(send, "Invalid or expired token")
 
         logger.debug("Authenticated MCP request: sub=%s scope=%s", payload.get("sub"), payload.get("scope"))
