@@ -1,0 +1,11 @@
+{
+  "framework_code": "TOGAF-10",
+  "framework": {
+    "name": "TOGAF 10 (The Open Group Architecture Framework)",
+    "category": "framework",
+    "description": "Enterprise architecture framework of The Open Group. Framework entry only: no requirements text is held, pending a licence check.",
+    "publisher": "The Open Group",
+    "source_url": "https://www.opengroup.org/togaf"
+  },
+  "requirements": []
+}

@@ -1,0 +1,11 @@
+{
+  "framework_code": "SABSA",
+  "framework": {
+    "name": "SABSA (Sherwood Applied Business Security Architecture)",
+    "category": "framework",
+    "description": "Enterprise security architecture methodology of The SABSA Institute. Framework entry only: no requirements text is held, pending a licence check.",
+    "publisher": "The SABSA Institute",
+    "source_url": "https://sabsa.org"
+  },
+  "requirements": []
+}
