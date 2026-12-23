@@ -90,6 +90,7 @@ def clean_page(text: str) -> list[str]:
         if _FURNITURE.match(line):
             continue
         line = line.replace("‘‘", "“").replace("’’", "” ")
+        line = re.sub(r"\s+", " ", line)  # pypdf 7 already puts a space after ’’
         line = re.sub(r"” ([,;.:)—])", r"”\1", line).strip()
         if _is_caps(line):  # small-caps headings come out as "P ROTECT"
             line = re.sub(r"\b([B-HJ-Z]) ([A-Z]{2,})\b", r"\1\2", line)
@@ -281,8 +282,9 @@ def build(lines: list[str]) -> dict:
             cut = next((i for i, ln in enumerate(block) if re.fullmatch(r"(?i)schedule", ln)), None)
             if cut is not None:
                 schedule_text = _paragraphs(block[cut + 1:])
-                # The table heading loses its spaces in the PDF text ("REPEALEDO RAMENDED").
-                schedule_text = schedule_text.replace("LAWS REPEALEDO RAMENDED", "LAWS REPEALED OR AMENDED", 1)
+                # The table heading loses spaces in the PDF text ("REPEALEDO RAMENDED" on pypdf 6,
+                # "REPEALEDOR AMENDED" on pypdf 7).
+                schedule_text = re.sub(r"LAWS REPEALED ?O ?R ?AMENDED", "LAWS REPEALED OR AMENDED", schedule_text, count=1)
                 block = block[:cut]
         else:
             block = _drop_heading_tail(block, toc[n + 1]["title"])
