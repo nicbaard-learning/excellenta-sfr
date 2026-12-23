@@ -17,6 +17,8 @@ alembic==1.17.0
 # Excel / data processing
 pandas==2.3.3
 openpyxl==3.1.5
+# PDF text extraction for the gov.za Gazette importers (Cybercrimes Act, PAIA)
+pypdf==6.21.4
 
 # MCP (Model Context Protocol)
 mcp==1.30.0

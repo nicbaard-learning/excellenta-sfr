@@ -1,0 +1,122 @@
+"""Cybercrimes Act builder: Government Gazette PDF text -> requirement JSON."""
+
+import json
+
+import pytest
+
+from app.importers import za_gazette as zg
+from app.importers.requirements import REQUIREMENTS_DIR, _validate
+
+
+def test_clean_page_drops_heads_and_normalises():
+    text = "\n".join([
+        "This gazette is also available free online at www.gpwonline.co.za",
+        "6  No. 44651 GOVERNMENT GAZETTE, 1 JuNE 2021",
+        "Act No. 19 of 2020 Cybercrimes Act, 2020",
+        "32. Search for, access to, or seizure of article",
+        "‘‘article’’means any—",
+        "‘‘data’’, ‘‘computer’’; Deﬁnitions",
+        "ORDERS TO P ROTECT COMPLAINANTS OF A KIND",
+    ])
+    assert zg.clean_page(text) == [
+        "32. Search for, access to, or seizure of article",
+        "“article” means any—",
+        "“data”, “computer”; Definitions",
+        "ORDERS TO PROTECT COMPLAINANTS OF A KIND",
+    ]
+
+
+def test_paragraphs_reflow_and_hyphens():
+    lines = ["1. (1) In this Act, unless", "the context indicates otherwise—", "“article” means any—",
+             "(a) data;", "(b) computer pro-", "gram;"]
+    assert zg._paragraphs(lines) == (
+        "1. (1) In this Act, unless the context indicates otherwise—\n“article” means any—\n(a) data;\n"
+        "(b) computer program;"
+    )
+
+
+def _sample_lines() -> list[str]:
+    toc = ["ARRANGEMENT OF SECTIONS", "Sections", "CHAPTER 1", "DEFINITIONS AND INTERPRETATION",
+           "1. Definitions and interpretation", "CHAPTER 2", "CYBERCRIMES AND", "OTHER MATTERS",
+           "PART I: CYBERCRIMES", "2. Unlawful access", "3. Unlawful interception of", "data"]
+    toc += [f"{n}. Section {n} title" for n in range(4, 61)]
+    toc += ["Schedule"]
+    body = ["CHAPTER 1", "DEFINITIONS AND INTERPRETATION", "Definitions and interpretation",
+            "1. (1) In this Act—", "“data” means information;", "CHAPTER 2", "CYBERCRIMES AND", "OTHER MATTERS",
+            "PART I: CYBERCRIMES", "Unlawful access", "2. Any person who unlaw-", "fully accesses data commits an offence.",
+            "Unlawful interception of", "data", "3. Any person who intercepts."]
+    for n in range(4, 61):
+        body += [f"Section {n} title", f"{n}. Text of section {n}."]
+    body += ["Schedule", "Laws repealed", "Item 1"]
+    return toc + body
+
+
+def test_sample_structure():
+    data = zg.build(_sample_lines())
+    items = {i["ref"]: i for i in data["requirements"]}
+    assert items["ch1"]["title"] == "Definitions and interpretation"
+    assert items["ch2"]["title"] == "Cybercrimes and other matters"
+    assert items["ch2-pI"]["kind"] == "part" and items["ch2-pI"]["parent_ref"] == "ch2"
+    assert items["s1"]["parent_ref"] == "ch1" and items["s1"]["text"].startswith("(1) In this Act")
+    assert items["s1"]["text"].endswith("“data” means information;")
+    assert items["s2"]["parent_ref"] == "ch2-pI"
+    assert items["s2"]["text"] == "Any person who unlawfully accesses data commits an offence."
+    assert items["s3"]["title"] == "Unlawful interception of data"
+    assert items["s3"]["text"] == "Any person who intercepts."
+    assert items["s60"]["text"] == "Text of section 60."
+    assert items["schedule"]["kind"] == "schedule" and "Item 1" in items["schedule"]["text"]
+    assert len([i for i in data["requirements"] if i["kind"] == "section"]) == 60
+
+
+def test_sample_validates_for_the_importer():
+    _validate(zg.build(_sample_lines()), "sample")
+
+
+def test_toc_without_chapter_raises_value_error():
+    with pytest.raises(ValueError):
+        zg.parse_toc(["ARRANGEMENT OF SECTIONS", "1. Definitions", "Schedule", "CHAPTER 1"])
+
+
+def test_missing_section_raises():
+    lines = [ln for ln in _sample_lines() if not ln.startswith("30. Text")]
+    with pytest.raises(ValueError):
+        zg.build(lines)
+
+
+_SOURCE = zg.DEFAULT_SOURCE
+
+
+@pytest.fixture(scope="module")
+def real():
+    return zg.build(zg.read_lines(_SOURCE))
+
+
+@pytest.mark.skipif(not _SOURCE.exists(), reason="Cybercrimes Act gazette PDF not saved")
+def test_real_source_builds_and_validates(real):
+    items = _validate(real, "za-cybercrimes")
+    by_ref = {i["ref"]: i for i in items}
+    sections = [i for i in items if i["kind"] == "section"]
+    assert len(sections) == 60
+    assert len([i for i in items if i["kind"] == "chapter"]) == 9
+    assert len([i for i in items if i["kind"] == "part"]) == 6
+    assert by_ref["s2"]["title"] == "Unlawful access"
+    assert "unlawfully and intentionally" in by_ref["s2"]["text"]
+    assert by_ref["s1"]["text"].count("“") > 30
+    for s in sections:
+        assert len(s["text"]) > 40, f"s{s['number']} text is too short: {s['text']!r}"
+        assert "GAZETTE" not in s["text"] and "STAATSKOERANT" not in s["text"]
+        assert not s["text"].rstrip().split("\n")[-1].isupper(), f"s{s['number']} ends with a heading"
+    assert "schedule" in by_ref
+    assert "LAWS REPEALED OR AMENDED" in by_ref["schedule"]["text"]
+    assert by_ref["ch4"]["title"] == "Powers to investigate, search, access or seize"
+    assert by_ref["s1"]["text"].endswith("must be dealt with in terms of Chapter 10 of that Act.")
+    assert by_ref["s60"]["text"].startswith("(1) This Act is called the Cybercrimes Act, 2020")
+    assert by_ref["s16"]["parent_ref"] == "ch2-pII"
+
+
+_OUT = REQUIREMENTS_DIR / "za-cybercrimes.json"
+
+
+@pytest.mark.skipif(not (_OUT.exists() and _SOURCE.exists()), reason="za-cybercrimes.json not built yet")
+def test_shipped_file_matches_source(real):
+    assert json.loads(_OUT.read_text(encoding="utf-8")) == real
