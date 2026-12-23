@@ -68,6 +68,18 @@ def test_sample_structure():
     assert len([i for i in data["requirements"] if i["kind"] == "section"]) == 60
 
 
+def test_sample_commencement_status():
+    items = {i["ref"]: i for i in zg.build(_sample_lines())["requirements"]}
+    not_in_force = {n for n in range(1, 61) if items[f"s{n}"]["status"] == "not_in_force"}
+    assert not_in_force == {20, 21, 22, 23, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 54}
+    assert "R. 42 of 2021" in items["s54"]["status_note"]
+    assert items["s38"]["status"] == "in_force" and "(1)(d), (e) and (f)" in items["s38"]["status_note"]
+    assert "(3) and (4)" in items["s40"]["status_note"]
+    assert items["s2"]["status"] == "in_force" and items["s2"]["status_note"] is None
+    assert items["s55"]["status"] == "in_force"
+    assert "11B" in items["schedule"]["status_note"]
+
+
 def test_sample_validates_for_the_importer():
     _validate(zg.build(_sample_lines()), "sample")
 
@@ -112,6 +124,14 @@ def test_real_source_builds_and_validates(real):
     assert by_ref["s1"]["text"].endswith("must be dealt with in terms of Chapter 10 of that Act.")
     assert by_ref["s60"]["text"].startswith("(1) This Act is called the Cybercrimes Act, 2020")
     assert by_ref["s16"]["parent_ref"] == "ch2-pII"
+    not_in_force = {s["number"] for s in sections if s["status"] == "not_in_force"}
+    assert not_in_force == {str(n) for n in (20, 21, 22, 23, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 54)}
+    assert {r for r in ("ch5", "ch6", "ch2-pVI") if by_ref[r].get("status") == "not_in_force"} == {"ch5", "ch6", "ch2-pVI"}
+    assert by_ref["s38"]["status"] == "in_force" and by_ref["s38"]["status_note"]
+    # Each not-in-force section sits under the chapter or part the proclamation names.
+    assert {by_ref[f"s{n}"]["parent_ref"] for n in (20, 23)} == {"ch2-pVI"}
+    assert {by_ref[f"s{n}"]["parent_ref"] for n in range(46, 52)} == {"ch5"}
+    assert by_ref["s52"]["parent_ref"] == "ch6" and by_ref["s54"]["parent_ref"] == "ch8"
 
 
 _OUT = REQUIREMENTS_DIR / "za-cybercrimes.json"

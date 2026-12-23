@@ -33,6 +33,28 @@ SOURCE_URL = "https://www.gov.za/sites/default/files/gcis_document/202106/44651g
 FRAMEWORK_CODE = "EMEA-ZA-CYBERCRIMES"
 LAST_SECTION = 60
 
+# Commencement: Proclamation No. R. 42 of 2021 (GG 45562, 30 Nov 2021) brought most of the Act into
+# force on 1 Dec 2021 under s 60; no later proclamation was found (Rick, checked to Jan 2026). Sections
+# it left out: Chapter 2 Part VI (20-23), ss 41-44, Chapter 5 (46-51), Chapter 6 (52) and s 54.
+PROCLAMATION = "Proclamation No. R. 42 of 2021 (Government Gazette 45562, 30 November 2021)"
+NOT_IN_FORCE_SECTIONS = frozenset({*range(20, 24), *range(41, 45), *range(46, 53), 54})
+# Headings whose sections are all not in force.
+NOT_IN_FORCE_HEADINGS = frozenset({"ch5", "ch6", "ch2-pVI"})
+NOT_IN_FORCE_NOTE = (
+    f"Not yet in force: {PROCLAMATION} did not commence this section and no later proclamation "
+    "was found (checked to January 2026)."
+)
+# Sections in force except for the provisions named here.
+PARTLY_IN_FORCE = {
+    38: "subsection (1)(d), (e) and (f)",
+    40: "subsections (3) and (4)",
+}
+SCHEDULE_NOTE = (
+    f"{PROCLAMATION} held back the amendments to the Criminal Law (Sexual Offences and Related Matters) "
+    "Amendment Act 32 of 2007 (new sections 11B, 11C, 11D and 56A(3)(c) to (e)); they are not yet in "
+    "force. The rest of the Schedule is in force."
+)
+
 _JUNK = re.compile(
     r"(No\.\s*44651|GOVERNMENT GAZETTE|STAATSKOERANT|gpwonline|This gazette is also available"
     r"|Printed by and obtainable|Contact Centre Tel|Publications: Tel)",
@@ -188,6 +210,12 @@ def _paragraphs(lines: list[str]) -> str:
     return "\n".join(out)
 
 
+def _heading_status(ref: str) -> dict:
+    if ref in NOT_IN_FORCE_HEADINGS:
+        return {"status": "not_in_force", "status_note": NOT_IN_FORCE_NOTE}
+    return {}
+
+
 def build(lines: list[str]) -> dict:
     """Turn the cleaned English lines into the requirements JSON structure."""
     chapters, parts, toc, body_start = parse_toc(lines)
@@ -219,6 +247,7 @@ def build(lines: list[str]) -> dict:
             items.append({
                 "ref": f"ch{c['number']}", "instrument": "Act", "kind": "chapter", "number": str(c["number"]),
                 "parent_ref": None, "title": c["title"], "text": "",
+                **_heading_status(f"ch{c['number']}"),
             })
         parent = f"ch{info['chapter']}"
         if info["part"]:
@@ -229,6 +258,7 @@ def build(lines: list[str]) -> dict:
                 items.append({
                     "ref": pref, "instrument": "Act", "kind": "part", "number": p["roman"],
                     "parent_ref": parent, "title": p["title"], "text": "",
+                    **_heading_status(pref),
                 })
             parent = pref
 
@@ -245,16 +275,27 @@ def build(lines: list[str]) -> dict:
                 block = block[:cut]
         else:
             block = _drop_heading_tail(block, toc[n + 1]["title"])
+        if n in NOT_IN_FORCE_SECTIONS:
+            status, note = "not_in_force", NOT_IN_FORCE_NOTE
+        elif n in PARTLY_IN_FORCE:
+            status = "in_force"
+            note = (f"In force from 1 December 2021 except {PARTLY_IN_FORCE[n]}, which "
+                    f"{PROCLAMATION} did not commence.")
+        elif n == 58:
+            status, note = "in_force", "In force from 1 December 2021, except the Schedule amendments noted there."
+        else:
+            status, note = "in_force", None
         items.append({
             "ref": f"s{n}", "instrument": "Act", "kind": "section", "number": str(n),
             "parent_ref": parent, "title": info["title"], "text": _paragraphs(block),
-            "status": "in_force",
+            "status": status, "status_note": note,
         })
 
     if schedule_text:
         items.append({
             "ref": "schedule", "instrument": "Act", "kind": "schedule", "number": None,
             "parent_ref": None, "title": "Schedule: laws repealed or amended", "text": schedule_text,
+            "status": "in_force", "status_note": SCHEDULE_NOTE,
         })
 
     attribution = (
@@ -262,7 +303,9 @@ def build(lines: list[str]) -> dict:
         f"by the President), {SOURCE_URL}. South African law has no copyright in official legislative text "
         "(Copyright Act 98 of 1978, s 12(8)(a)). Text read from the English pages of the gazette PDF; line "
         "numbers, page headers and line-break hyphens removed, and the Schedule table flattened to text. "
-        "The gazette is authoritative. This copy does not show which sections are in force."
+        f"The gazette is authoritative. Commencement flags follow {PROCLAMATION}; no later proclamation "
+        "was found (checked to January 2026). The list comes from secondary sources, not from the "
+        "proclamation text itself: confirm commencement before relying on it."
     )
     return {
         "framework_code": FRAMEWORK_CODE,
