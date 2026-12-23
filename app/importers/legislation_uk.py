@@ -10,7 +10,7 @@ as "repealed" entries with no text, provisions not yet in force marked
 their own lines).
 
 Usage (from the repository root):
-    python -m app.importers.legislation_uk dpa
+    python -m app.importers.legislation_uk dpa     (or: nis)
 then load it:
     python -m app.importers.requirements --file data/requirements/uk-dpa.json
 """
@@ -38,6 +38,25 @@ ACTS: dict[str, dict] = {
         "title": "Data Protection Act 2018 (c. 12)",
         "licence_name": "Open Government Licence v3.0",
         "licence_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    },
+    # Not an SCF column (SCF only has EU NIS2): the requirements importer creates the row.
+    "nis": {
+        "xml": "uk-nis/uksi-2018-506.xml",
+        "out": "uk-nis.json",
+        "framework_code": "EMEA-UK-NIS",
+        "instrument": "Regulations",
+        "source_url": "https://www.legislation.gov.uk/uksi/2018/506",
+        "downloaded": "2026-12-23",
+        "title": "The Network and Information Systems Regulations 2018 (SI 2018/506)",
+        "licence_name": "Open Government Licence v3.0",
+        "licence_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+        "framework": {
+            "name": "UK Network and Information Systems Regulations 2018 (NIS Regulations)",
+            "category": "framework",
+            "description": "SI 2018/506: security of network and information systems for operators of essential services and digital service providers in the UK.",
+            "publisher": "UK Government (legislation.gov.uk)",
+            "source_url": "https://www.legislation.gov.uk/uksi/2018/506",
+        },
     },
 }
 
@@ -171,9 +190,12 @@ def build_requirements(root: ET.Element, act: dict) -> list[dict]:
     def provision(p1: ET.Element, group_title: str, parent: str | None) -> None:
         uri = p1.attrib.get("DocumentURI", "")
         m_sec = re.search(r"/section/(\w+)$", uri)
+        m_reg = re.search(r"/regulation/(\w+)$", uri)  # statutory instruments
         m_par = re.search(r"/schedule/(\w+)/paragraph/(\w+)$", uri)
         if m_sec:
             number, ref, kind = m_sec.group(1), f"s{m_sec.group(1)}", "section"
+        elif m_reg:
+            number, ref, kind = m_reg.group(1), f"r{m_reg.group(1)}", "regulation"
         elif m_par:
             number, ref, kind = None, f"sch{m_par.group(1)}-p{m_par.group(2)}", "schedule"
             label = m_par.group(2)
@@ -222,9 +244,9 @@ def build_requirements(root: ET.Element, act: dict) -> list[dict]:
             elif tag in ("Body", "Schedules", "ScheduleBody", "Pblock", "PsubBlock", "Primary", "Secondary"):
                 walk(ch, parent, prefix, group_title)
 
-    primary = next((e for e in root if _tag(e) == "Primary"), None)
+    primary = next((e for e in root if _tag(e) in ("Primary", "Secondary")), None)
     if primary is None:
-        raise ValueError("no <Primary> element: not a legislation.gov.uk Act file")
+        raise ValueError("no <Primary> or <Secondary> element: not a legislation.gov.uk Act or SI file")
     walk(primary, None, "")
     return items
 
@@ -239,8 +261,10 @@ def build_file(xml_text: str, act: dict) -> dict:
     requirements = build_requirements(root, act)
     modified = _modified(xml_text)
     downloaded = act["downloaded"]
+    extra = {"framework": act["framework"]} if act.get("framework") else {}
     return {
         "framework_code": act["framework_code"],
+        **extra,
         "licence_name": act["licence_name"],
         "licence_url": act["licence_url"],
         "attribution": (

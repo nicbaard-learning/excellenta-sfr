@@ -88,6 +88,53 @@ def test_real_act_builds_and_validates():
     assert any(i.get("status") == "not_in_force" for i in items)
 
 
+NIS = dict(lu.ACTS["nis"])
+NIS_SAMPLE = f"""<Legislation {NS}><Secondary><Body><Part id="part-1"><Number>PART 1</Number><Title>Introduction</Title>
+<P1group><Title>Citation</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/uksi/2018/506/regulation/1" id="regulation-1"><Pnumber>1</Pnumber>
+<P1para><Text>These Regulations may be cited as the NIS Regulations.</Text></P1para></P1></P1group>
+<P1group><Title>Added</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/uksi/2018/506/regulation/8A" id="regulation-8A"><Pnumber>8A</Pnumber>
+<P1para><Text>Added rule.</Text></P1para></P1></P1group></Part></Body>
+<Schedules><Schedule id="schedule-2"><Number>SCHEDULE 2</Number><TitleBlock><Title>Things</Title></TitleBlock>
+<ScheduleBody><P1group><Title>Scope</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/uksi/2018/506/schedule/2/paragraph/1" id="s2p1"><Pnumber>1</Pnumber>
+<P1para><Text>Applies to.</Text></P1para></P1></P1group></ScheduleBody></Schedule></Schedules></Secondary></Legislation>"""
+
+
+def test_statutory_instrument_regulations():
+    data = lu.build_file(NIS_SAMPLE, NIS)
+    items = {i["ref"]: i for i in data["requirements"]}
+    assert items["r1"]["kind"] == "regulation" and items["r1"]["number"] == "1"
+    assert items["r1"]["parent_ref"] == "part1" and items["r1"]["instrument"] == "Regulations"
+    assert items["r8A"]["number"] == "8A"
+    assert items["sch2-p1"]["parent_ref"] == "sch2" and items["sch2-p1"]["kind"] == "schedule"
+    assert data["framework"]["name"].startswith("UK Network and Information Systems")
+    _validate(data, "nis sample")
+
+
+_NIS_SOURCE = lu.SOURCES_DIR / NIS["xml"]
+
+
+@pytest.mark.skipif(not _NIS_SOURCE.exists(), reason="data/sources/uk-nis/uksi-2018-506.xml not saved")
+def test_real_nis_regulations_build_and_validate():
+    items = _validate(lu.build_file(_NIS_SOURCE.read_text(encoding="utf-8"), NIS), "nis")
+    regs = [i for i in items if i["kind"] == "regulation"]
+    assert len(regs) >= 28
+    by_ref = {i["ref"]: i for i in items}
+    assert "essential service" in by_ref["r8"]["text"].lower()
+    assert any(i["kind"] == "schedule" for i in items)
+
+
+_NIS_OUT = REQUIREMENTS_DIR / NIS["out"]
+
+
+@pytest.mark.skipif(not (_NIS_OUT.exists() and _NIS_SOURCE.exists()), reason="uk-nis.json not built yet")
+def test_shipped_nis_file_matches_source():
+    shipped = json.loads(_NIS_OUT.read_text(encoding="utf-8"))
+    assert shipped == lu.build_file(_NIS_SOURCE.read_text(encoding="utf-8"), NIS)
+
+
 _OUT = REQUIREMENTS_DIR / ACT["out"]
 
 

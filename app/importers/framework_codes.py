@@ -275,7 +275,7 @@ FRAMEWORK_CODES: dict[str, str] = {
 
 # Frameworks that are not SCF columns: created by the requirements importer from
 # data/requirements/*.json. The SCF catalogue sync must not remove them.
-LOCAL_ONLY_CODES: frozenset[str] = frozenset({"OWASP-ASVS", "TOGAF-10", "SABSA"})
+LOCAL_ONLY_CODES: frozenset[str] = frozenset({"OWASP-ASVS", "TOGAF-10", "SABSA", "EMEA-UK-NIS"})
 
 # New FDI -> the FDI it replaces (same document, new version or renamed).
 SUCCESSOR_FDI: dict[str, str] = {
