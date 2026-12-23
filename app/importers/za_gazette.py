@@ -20,6 +20,7 @@ Then load the JSON with ``python -m app.importers.requirements --file ...``.
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import re
 import unicodedata
@@ -61,6 +62,8 @@ _JUNK = re.compile(
     re.IGNORECASE,
 )
 _RUNNING_HEAD = re.compile(r"^(Act No\. 19 of 2020)?\s*(Cybercrimes Act, 2020)?$")
+# Page furniture on the Act's first page that the PDF text puts among the contents lines.
+_FURNITURE = re.compile(r"^\((English text signed by the President|Assented to [^)]*)\)$")
 _PARAGRAPH_START = re.compile(r"^(\([A-Za-z0-9]{1,4}\)|[“\"]|\d{1,2}\.\s)")
 
 
@@ -83,6 +86,8 @@ def clean_page(text: str) -> list[str]:
     for raw in unicodedata.normalize("NFKC", text).splitlines():
         line = re.sub(r"\s+", " ", raw).strip()
         if not line or _JUNK.search(line) or _RUNNING_HEAD.match(line) or re.fullmatch(r"\d{1,3}", line):
+            continue
+        if _FURNITURE.match(line):
             continue
         line = line.replace("‘‘", "“").replace("’’", "” ")
         line = re.sub(r"” ([,;.:)—])", r"”\1", line).strip()
@@ -185,12 +190,18 @@ def parse_toc(lines: list[str]) -> tuple[list[dict], list[dict], dict[int, dict]
 def _drop_heading_tail(block: list[str], next_title: str | None) -> list[str]:
     """Remove the headings (chapter, part, section title) that print just before the next section."""
     block = list(block)
-    if next_title:
+    if next_title and block and not re.search(r"[.;:,—”)]$", block[-1]):
+        # The printed heading can differ slightly from the Arrangement of Sections (s 50 drops "mutual"),
+        # so take the closest match of the last 1-4 lines, not only an exact one.
         want = _norm(next_title)
+        best_k, best = 0, 0.0
         for k in range(1, 5):
-            if len(block) > k and _norm("".join(block[-k:])) == want:
-                block = block[:-k]
-                break
+            if len(block) > k:
+                ratio = difflib.SequenceMatcher(None, _norm("".join(block[-k:])), want).ratio()
+                if ratio > best:
+                    best_k, best = k, ratio
+        if best >= 0.75:
+            block = block[:-best_k]
     while block and (_is_caps(block[-1]) or re.fullmatch(r"CHAPTER \d+", block[-1])):
         block.pop()
     return block

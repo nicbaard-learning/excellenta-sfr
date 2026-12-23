@@ -1,6 +1,7 @@
 """Cybercrimes Act builder: Government Gazette PDF text -> requirement JSON."""
 
 import json
+import re
 
 import pytest
 
@@ -33,6 +34,21 @@ def test_paragraphs_reflow_and_hyphens():
         "1. (1) In this Act, unless the context indicates otherwise—\n“article” means any—\n(a) data;\n"
         "(b) computer program;"
     )
+
+
+def test_clean_page_drops_first_page_furniture():
+    text = "5. Unlawful interference with data\n(English text signed by the President)\n(Assented to 26 May 2021)"
+    assert zg.clean_page(text) == ["5. Unlawful interference with data"]
+
+
+def test_heading_tail_matches_a_slightly_different_printed_heading():
+    # s 50 prints "...requesting assistance..." where the contents list says "...requesting mutual assistance..."
+    block = ["Any person who may be so ordered.", "Issuing of direction requesting assistance from foreign State"]
+    title = "Issuing of direction requesting mutual assistance from foreign State"
+    assert zg._drop_heading_tail(block, title) == ["Any person who may be so ordered."]
+    # A last line that ends like a sentence is text, even if it resembles the title.
+    kept = ["Issuing of direction requesting assistance from foreign State."]
+    assert zg._drop_heading_tail(kept, title) == kept
 
 
 def _sample_lines() -> list[str]:
@@ -124,6 +140,15 @@ def test_real_source_builds_and_validates(real):
     assert by_ref["s1"]["text"].endswith("must be dealt with in terms of Chapter 10 of that Act.")
     assert by_ref["s60"]["text"].startswith("(1) This Act is called the Cybercrimes Act, 2020")
     assert by_ref["s16"]["parent_ref"] == "ch2-pII"
+    for s in sections:
+        assert "Assented" not in s["title"] and "English text" not in s["title"], s["title"]
+        assert re.search(r"[.;:—”)]$", s["text"]), f"s{s['number']} ends without punctuation: {s['text'][-80:]!r}"
+        nxt = by_ref.get(f"s{int(s['number']) + 1}")
+        if nxt:
+            assert not s["text"].endswith(nxt["title"]), f"s{s['number']} ends with the next heading"
+    assert by_ref["s5"]["title"] == "Unlawful interference with data or computer program"
+    assert by_ref["s4"]["text"].endswith("section 7(3).")
+    assert by_ref["s50"]["text"].endswith("imprisonment.")
     not_in_force = {s["number"] for s in sections if s["status"] == "not_in_force"}
     assert not_in_force == {str(n) for n in (20, 21, 22, 23, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 54)}
     assert {r for r in ("ch5", "ch6", "ch2-pVI") if by_ref[r].get("status") == "not_in_force"} == {"ch5", "ch6", "ch2-pVI"}
