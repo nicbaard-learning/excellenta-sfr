@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import scf_attribution
 from app.database import get_session
-from app.framework_targets import build_progress
+from app.framework_targets import build_progress_page
 from app.services.comparison_service import ComparisonService
 from app.services.control_service import ControlService
 from app.services.framework_service import FrameworkService
@@ -175,7 +175,22 @@ async def framework_list(
         request,
         "frameworks_list.html",
         {"request": request, "frameworks": items, "total": len(items),
-         "progress": build_progress(items, req_counts)},
+         "text_done": sum(1 for i in items if i["provisions"] > 0)},
+    )
+
+
+@router.get("/framework-progress")
+async def framework_progress(
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    """Framework text progress: done and held."""
+    svc = FrameworkService(session)
+    items = [{"id": fw.id, "code": fw.code, "name": fw.name}
+             for fw in svc.list_frameworks()]
+    page = build_progress_page(items, svc.get_requirement_counts())
+    return templates.TemplateResponse(
+        request, "framework_progress.html", {"request": request, **page},
     )
 
 

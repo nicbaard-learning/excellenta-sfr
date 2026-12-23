@@ -29,7 +29,7 @@ def popia():
 
 @pytest.mark.parametrize("path", [
     "/", "/evidence", "/translate", "/maturity", "/roadmap",
-    "/risk-intelligence", "/about", "/frameworks", "/recommend",
+    "/risk-intelligence", "/about", "/frameworks", "/framework-progress","/recommend",
     "/compare", "/controls/GOV-01", "/health", "/static/css/sfr.css",
 ])
 def test_page_renders(path):

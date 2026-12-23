@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Framework text progress{% endblock %}
+{% block content %}
+
+<a href="/frameworks">← Back to Frameworks</a>
+<div class="page-header">
+  <h1>Framework text progress</h1>
+  <p>Frameworks with their full text in the SFR, and the ones we have looked into but cannot add yet.</p>
+</div>
+
+<div class="card" id="progress-done">
+  <div class="card-header">
+    <span>Done</span>
+    <span class="badge success">{{ done|length }}</span>
+  </div>
+  <div class="card-body">
+    <ul class="progress-list">
+      {% for d in done %}
+      <li>
+        <span class="badge success">Done</span>
+        <a href="/frameworks/{{ d.id }}">{{ d.name }}</a>
+        <code>{{ d.code }}</code>
+        <span class="text-muted">{{ d.provisions }} provisions</span>
+      </li>
+      {% else %}
+      <li class="text-muted">None yet.</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+
+{% for title, group in held_groups %}
+<div class="card" id="progress-held-{{ loop.index }}">
+  <div class="card-header">
+    <span>{{ title }}</span>
+    <span class="badge warn">{{ group|length }}</span>
+  </div>
+  <div class="card-body">
+    <ul class="progress-list">
+      {% for h in group %}
+      <li>
+        {% if h.id %}<a href="/frameworks/{{ h.id }}">{{ h.label }}</a>{% else %}{{ h.label }}{% endif %}
+        <code>{{ h.code }}</code>
+        <span class="text-muted">{{ h.reason }} Ask: {{ h.who }}.</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endfor %}
+
+{% endblock %}
