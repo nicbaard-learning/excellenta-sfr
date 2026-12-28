@@ -31,16 +31,25 @@ _CSF_ID = re.compile(r"^\s*((?:GV|ID|PR|DE|RS|RC)(?:\.[A-Z]{2}(?:-\d{2})?)?)(?![
 _CONTROL_ID = re.compile(r"^\s*([A-Z]{2})-0*(\d{1,2})(?:\s?\((\d{1,2})\))?(?![\w.-])", re.IGNORECASE)
 
 
+# NIST SP 800-171 r3 requirement ids "03.01.01"; SCF points at assessment objectives below them
+# ("03.01.01.a", "03.01.01.c.02"), which belong to the requirement.
+_N171_ID = re.compile(r"^\s*(\d{2}\.\d{2}\.\d{2})(?:\.[a-z](?:\.\d{2})?)?\s*$", re.IGNORECASE)
+
+
 def provision_number(mapped_ref: str | None) -> str | None:
     """The section/article number an SCF mapping reference points at.
 
     "19(1)(a)" -> "19", "Sec 22" -> "22", "Art. 33(1)" -> "33", "s 3A" -> "3A".
     A NIST CSF id is returned as is: "gv.oc-01" -> "GV.OC-01", "DE.AE" -> "DE.AE".
     A NIST 800-53 id is normalised: "ac-02 (1)" -> "AC-2(1)".
+    A NIST 800-171 objective maps to its requirement: "03.01.01.c.02" -> "03.01.01".
     Returns None when the reference doesn't start with a number or such an id.
     """
     if not mapped_ref:
         return None
+    m = _N171_ID.match(mapped_ref)
+    if m:
+        return m.group(1)
     m = _PROVISION_NUMBER.match(mapped_ref)
     if m:
         return m.group(1).upper()
@@ -61,6 +70,7 @@ def _is_mappable(req) -> bool:
         req.kind in MAPPABLE_KINDS
         or bool(_CSF_ID.fullmatch(req.number))
         or bool(_CONTROL_ID.fullmatch(req.number))
+        or bool(re.fullmatch(r"\d{2}\.\d{2}\.\d{2}", req.number))
     )
 
 

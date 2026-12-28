@@ -90,6 +90,14 @@ def test_provision_number_for_control_ids(ref, expected):
     assert provision_number(ref) == expected
 
 
+@pytest.mark.parametrize("ref,expected", [
+    ("03.01.01", "03.01.01"), ("03.01.01.a", "03.01.01"), ("03.01.01.c.02", "03.01.01"),
+    ("03.14.06.F.01", "03.14.06"), ("3.1", "3"), ("12.10", "12"), ("19(1)(a)", "19"),
+])
+def test_provision_number_for_800_171_ids(ref, expected):
+    assert provision_number(ref) == expected
+
+
 def test_real_source_parses():
     if not nist_800_53.DEFAULT_SOURCE.exists():
         pytest.skip("source catalog is not present")
