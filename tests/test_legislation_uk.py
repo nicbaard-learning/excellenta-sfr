@@ -135,6 +135,59 @@ def test_shipped_nis_file_matches_source():
     assert shipped == lu.build_file(_NIS_SOURCE.read_text(encoding="utf-8"), NIS)
 
 
+GDPR = dict(lu.ACTS["gdpr"])
+GDPR_SAMPLE = f"""<Legislation {NS}><EURetained><EUPrelims><EUPreamble><Division><P><Text>Recital text.</Text></P></Division></EUPreamble></EUPrelims>
+<EUBody><EUChapter DocumentURI="http://www.legislation.gov.uk/eur/2016/679/chapter/III"><Number><Emphasis>CHAPTER III</Emphasis></Number><Title><Strong><Emphasis>Rights</Emphasis></Strong></Title>
+<EUSection DocumentURI="http://www.legislation.gov.uk/eur/2016/679/chapter/III/section/1"><Number>Section 1</Number><Title>Transparency</Title>
+<P1group><Title>Transparent information</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/eur/2016/679/article/12" id="article-12"><Pnumber>12</Pnumber>
+<P1para><Text>The controller shall take appropriate measures.</Text></P1para></P1></P1group></EUSection></EUChapter>
+<EUChapter DocumentURI="http://www.legislation.gov.uk/eur/2016/679/chapter/8A"><Number>CHAPTER 8A</Number><Title>Extra</Title>
+<P1group><Title>Added</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/eur/2016/679/article/84A" id="article-84A"><Pnumber>84A</Pnumber>
+<P1para><Text>Added article.</Text></P1para></P1></P1group></EUChapter></EUBody>
+<Schedules><Schedule DocumentURI="http://www.legislation.gov.uk/eur/2016/679/annex/1"><Number>ANNEX 1</Number><TitleBlock><Title>Legitimate interests</Title></TitleBlock>
+<ScheduleBody><P1group><Title>Crime</Title>
+<P1 DocumentURI="http://www.legislation.gov.uk/eur/2016/679/annex/1/1" id="annex-1-1"><Pnumber>1</Pnumber>
+<P1para><Text>Preventing crime.</Text></P1para></P1></P1group></ScheduleBody></Schedule></Schedules></EURetained></Legislation>"""
+
+
+def test_uk_gdpr_chapters_sections_articles_annexes():
+    data = lu.build_file(GDPR_SAMPLE, GDPR)
+    items = {i["ref"]: i for i in data["requirements"]}
+    assert items["chapterIII"]["kind"] == "chapter" and items["chapterIII"]["number"] == "III"
+    assert items["chapterIII-sec1"]["parent_ref"] == "chapterIII"
+    assert items["art12"]["kind"] == "article" and items["art12"]["parent_ref"] == "chapterIII-sec1"
+    assert items["art84A"]["number"] == "84A" and items["art84A"]["parent_ref"] == "chapter8A"
+    assert items["annex1"]["title"].startswith("Annex 1")
+    assert items["annex1-p1"]["kind"] == "schedule" and items["annex1-p1"]["parent_ref"] == "annex1"
+    assert data["framework_code"] == "EMEA-UK-GDPR" and "2011/833/EU" in data["attribution"]
+    _validate(data, "gdpr sample")
+
+
+_GDPR_SOURCE = lu.SOURCES_DIR / GDPR["xml"]
+
+
+@pytest.mark.skipif(not _GDPR_SOURCE.exists(), reason="data/sources/uk-gdpr/eur-2016-679.xml not saved")
+def test_real_uk_gdpr_builds_and_validates():
+    items = _validate(lu.build_file(_GDPR_SOURCE.read_text(encoding="utf-8"), GDPR), "gdpr")
+    by_ref = {i["ref"]: i for i in items}
+    articles = [i for i in items if i["kind"] == "article"]
+    assert len(articles) >= 99
+    assert "personal data" in by_ref["art4"]["text"].lower()
+    assert by_ref["art4"]["parent_ref"] == "chapterI"
+    assert any(i["ref"].startswith("annex") for i in items)
+
+
+_GDPR_OUT = REQUIREMENTS_DIR / GDPR["out"]
+
+
+@pytest.mark.skipif(not (_GDPR_OUT.exists() and _GDPR_SOURCE.exists()), reason="uk-gdpr.json not built yet")
+def test_shipped_uk_gdpr_file_matches_source():
+    shipped = json.loads(_GDPR_OUT.read_text(encoding="utf-8"))
+    assert shipped == lu.build_file(_GDPR_SOURCE.read_text(encoding="utf-8"), GDPR)
+
+
 _OUT = REQUIREMENTS_DIR / ACT["out"]
 
 

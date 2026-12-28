@@ -10,7 +10,7 @@ as "repealed" entries with no text, provisions not yet in force marked
 their own lines).
 
 Usage (from the repository root):
-    python -m app.importers.legislation_uk dpa     (or: nis)
+    python -m app.importers.legislation_uk dpa     (or: nis, gdpr)
 then load it:
     python -m app.importers.requirements --file data/requirements/uk-dpa.json
 """
@@ -56,6 +56,30 @@ ACTS: dict[str, dict] = {
             "description": "SI 2018/506: security of network and information systems for operators of essential services and digital service providers in the UK.",
             "publisher": "UK Government (legislation.gov.uk)",
             "source_url": "https://www.legislation.gov.uk/uksi/2018/506",
+        },
+    },
+    # Not an SCF column (SCF maps the EU GDPR only): the requirements importer creates the row.
+    # Articles and annexes only; the recitals in the preamble are not loaded.
+    "gdpr": {
+        "xml": "uk-gdpr/eur-2016-679.xml",
+        "out": "uk-gdpr.json",
+        "framework_code": "EMEA-UK-GDPR",
+        "instrument": "Regulation",
+        "source_url": "https://www.legislation.gov.uk/eur/2016/679",
+        "downloaded": "2026-12-28",
+        "title": "UK General Data Protection Regulation (retained Regulation (EU) 2016/679, as amended)",
+        "licence_name": "Open Government Licence v3.0",
+        "licence_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+        "extra_credit": (
+            " The original EU text is reusable under Commission Decision 2011/833/EU "
+            "(https://eur-lex.europa.eu/eli/dec/2011/833/oj)."
+        ),
+        "framework": {
+            "name": "UK GDPR (United Kingdom General Data Protection Regulation)",
+            "category": "framework",
+            "description": "Regulation (EU) 2016/679 as retained in UK law and amended (including by the Data (Use and Access) Act 2025): UK personal data protection rules.",
+            "publisher": "UK Government (legislation.gov.uk)",
+            "source_url": "https://www.legislation.gov.uk/eur/2016/679",
         },
     },
 }
@@ -178,7 +202,7 @@ def _heading_title(el: ET.Element) -> str:
 def _num(el: ET.Element, fallback: int) -> str:
     n = _first(el, "Number")
     # "SCHEDULE 1", "SCHEDULE A1" (added later), "PART 4A", "CHAPTER 2"
-    m = re.search(r"(?:schedule|part|chapter)\s+([0-9A-Za-z]+)", inline_text(n) if n is not None else "", re.I)
+    m = re.search(r"(?:schedule|annex|part|chapter|section)\s+([0-9A-Za-z]+)", inline_text(n) if n is not None else "", re.I)
     return m.group(1) if m else str(fallback)
 
 
@@ -192,13 +216,20 @@ def build_requirements(root: ET.Element, act: dict) -> list[dict]:
         m_sec = re.search(r"/section/(\w+)$", uri)
         m_reg = re.search(r"/regulation/(\w+)$", uri)  # statutory instruments
         m_par = re.search(r"/schedule/(\w+)/paragraph/(\w+)$", uri)
+        m_art = re.search(r"/article/(\w+)\.?$", uri)  # retained EU law (UK GDPR); one address ends in "12A."
+        m_ann = re.search(r"/annex/(\w+)/(\w+)$", uri)
         if m_sec:
             number, ref, kind = m_sec.group(1), f"s{m_sec.group(1)}", "section"
         elif m_reg:
             number, ref, kind = m_reg.group(1), f"r{m_reg.group(1)}", "regulation"
+        elif m_art:
+            number, ref, kind = m_art.group(1), f"art{m_art.group(1)}", "article"
         elif m_par:
             number, ref, kind = None, f"sch{m_par.group(1)}-p{m_par.group(2)}", "schedule"
             label = m_par.group(2)
+        elif m_ann:
+            number, ref, kind = None, f"annex{m_ann.group(1)}-p{m_ann.group(2)}", "schedule"
+            label = m_ann.group(2)
         else:
             raise ValueError(f"unexpected provision address: {uri!r}")
         lines = render(_first(p1, "P1para") if _first(p1, "P1para") is not None else p1)
@@ -215,38 +246,42 @@ def build_requirements(root: ET.Element, act: dict) -> list[dict]:
         })
 
     def walk(node: ET.Element, parent: str | None, prefix: str, group_title: str = "") -> None:
-        counters = {"part": 0, "chapter": 0}
+        counters = {"part": 0, "chapter": 0, "sec": 0}
         for ch in node:
             tag = _tag(ch)
-            if tag in ("Part", "Chapter"):
-                key = tag.lower()
+            if tag in ("Part", "Chapter", "EUChapter", "EUSection"):
+                # UK GDPR: chapters hold sections (shown as "part" rows) which hold articles.
+                key = {"EUChapter": "chapter", "EUSection": "sec"}.get(tag, tag.lower())
+                kind = "part" if key == "sec" else key
                 counters[key] += 1
                 number = _num(ch, counters[key])
                 ref = f"{prefix}{key}{number}"
                 items.append({
-                    "ref": ref, "instrument": instrument, "kind": key, "number": number,
+                    "ref": ref, "instrument": instrument, "kind": kind, "number": number,
                     "title": _heading_title(ch), "parent_ref": parent,
                 })
                 walk(ch, ref, ref + "-" if prefix == "" else prefix, "")
             elif tag == "Schedule":
                 number = _num(ch, len(items))
-                ref = f"sch{number}"
+                is_annex = "/annex/" in ch.attrib.get("DocumentURI", "")
+                word, stem = ("Annex", "annex") if is_annex else ("Schedule", "sch")
+                ref = f"{stem}{number}"
                 title = _heading_title(ch)
                 items.append({
                     "ref": ref, "instrument": instrument, "kind": "part", "number": None,
-                    "title": f"Schedule {number}" + (f": {title}" if title else ""),
+                    "title": f"{word} {number}" + (f": {title}" if title else ""),
                 })
-                walk(ch, ref, f"sch{number}-")
+                walk(ch, ref, f"{stem}{number}-")
             elif tag == "P1group":
                 walk(ch, parent, prefix, _heading_title(ch))
             elif tag == "P1":
                 provision(ch, group_title, parent)
-            elif tag in ("Body", "Schedules", "ScheduleBody", "Pblock", "PsubBlock", "Primary", "Secondary"):
+            elif tag in ("Body", "Schedules", "ScheduleBody", "Pblock", "PsubBlock", "Primary", "Secondary", "EUBody"):
                 walk(ch, parent, prefix, group_title)
 
-    primary = next((e for e in root if _tag(e) in ("Primary", "Secondary")), None)
+    primary = next((e for e in root if _tag(e) in ("Primary", "Secondary", "EURetained")), None)
     if primary is None:
-        raise ValueError("no <Primary> or <Secondary> element: not a legislation.gov.uk Act or SI file")
+        raise ValueError("no <Primary>, <Secondary> or <EURetained> element: not a legislation.gov.uk Act or SI file")
     walk(primary, None, "")
     return items
 
@@ -273,6 +308,7 @@ def build_file(xml_text: str, act: dict) -> dict:
             f"information licensed under the Open Government Licence v3.0 ({act['licence_url']}). "
             "Reformatted for display; the legal text is unchanged. The revised text on "
             "legislation.gov.uk is not the authoritative version."
+            + act.get("extra_credit", "")
         ),
         "defaults": {
             act["instrument"]: {
