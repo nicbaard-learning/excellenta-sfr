@@ -241,7 +241,8 @@ def test_every_popia_mapping_names_a_section(session, popia):
 
 
 @needs_db
-@pytest.mark.parametrize("code", ["NIST-CSF", "EMEA-UK-CYBER-ESSENTIALS", "NIST-800-171"])
+@pytest.mark.parametrize("code", ["NIST-CSF", "EMEA-UK-CYBER-ESSENTIALS", "NIST-800-171",
+                                  "US-HIPAA-SECURITY-RULE-NIST-SP-800-66-R2"])
 def test_scf_refs_match_loaded_provisions(session, code):
     """Every SCF reference for these frameworks should land on a loaded provision (shows unmatched ones)."""
     fw = session.query(Framework).filter(Framework.code == code).first()

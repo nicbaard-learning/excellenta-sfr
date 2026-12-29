@@ -35,6 +35,9 @@ _CONTROL_ID = re.compile(r"^\s*([A-Z]{2})-0*(\d{1,2})(?:\s?\((\d{1,2})\))?(?![\w
 # ("03.01.01.a", "03.01.01.c.02"), which belong to the requirement.
 _N171_ID = re.compile(r"^\s*(\d{2}\.\d{2}\.\d{2})(?:\.[a-z](?:\.\d{2})?)?\s*$", re.IGNORECASE)
 
+# US CFR sections as SCF writes them for HIPAA: "§ 164.308(a)(1)(ii)(A)" -> the section "§ 164.308".
+_CFR_SECTION = re.compile(r"^\s*§\s*(\d+\.\d+)(?![\d.])")
+
 
 def provision_number(mapped_ref: str | None) -> str | None:
     """The section/article number an SCF mapping reference points at.
@@ -50,6 +53,9 @@ def provision_number(mapped_ref: str | None) -> str | None:
     m = _N171_ID.match(mapped_ref)
     if m:
         return m.group(1)
+    m = _CFR_SECTION.match(mapped_ref)
+    if m:
+        return f"§ {m.group(1)}"
     m = _PROVISION_NUMBER.match(mapped_ref)
     if m:
         return m.group(1).upper()
