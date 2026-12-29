@@ -342,3 +342,42 @@ def test_shipped_gdpr_file_matches_source(gdpr):
         pytest.skip("data/requirements/gdpr.json not built yet (python -m app.importers.eurlex gdpr)")
     # Fails until the file is rebuilt after a parser or source change: re-run the command above.
     assert json.loads(path.read_text(encoding="utf-8")) == gdpr
+
+
+NIS2_PAGE = SOURCES_DIR / ACTS["nis2"]["html"]
+
+
+@pytest.fixture(scope="module")
+def nis2():
+    if not NIS2_PAGE.exists():
+        pytest.skip(f"not saved: {NIS2_PAGE}")
+    html, recitals = read_sources(ACTS["nis2"])
+    return build_file(html, ACTS["nis2"], recitals)
+
+
+def test_nis2_has_every_recital_chapter_and_article(nis2):
+    reqs = nis2["requirements"]
+    assert [r["number"] for r in reqs if r["kind"] == "recital"] == [str(n) for n in range(1, 145)]
+    assert [r["number"] for r in reqs if r["kind"] == "chapter"] == [
+        "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"
+    ]
+    articles = [r for r in reqs if r["kind"] == "article"]
+    assert [a["number"] for a in articles] == [str(n) for n in range(1, 47)]
+    assert all(a["title"] and a["text"] for a in articles)
+    _validate(nis2, "nis2")
+
+
+def test_nis2_text_is_clean(nis2):
+    by_ref = {r["ref"]: r for r in nis2["requirements"]}
+    assert by_ref["art21"]["title"] == "Cybersecurity risk-management measures"
+    assert "(a) policies on risk analysis and information system security;" in by_ref["art21"]["text"]
+    for r in nis2["requirements"]:
+        for marker in ("\xa0", "  )", "( ", "Article\xa0"):
+            assert marker not in (r.get("text") or "") + (r.get("title") or ""), (r["ref"], marker)
+
+
+def test_shipped_nis2_file_matches_source(nis2):
+    path = REQUIREMENTS_DIR / ACTS["nis2"]["out"]
+    if not path.exists():
+        pytest.skip("data/requirements/nis2.json not built yet (python -m app.importers.eurlex nis2)")
+    assert json.loads(path.read_text(encoding="utf-8")) == nis2

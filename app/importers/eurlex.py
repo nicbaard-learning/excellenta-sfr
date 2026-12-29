@@ -99,9 +99,35 @@ ACTS: dict[str, dict] = {
             "Official Journal text is authentic."
         ),
     },
+    # NIS2 (a directive) has no consolidated text on EUR-Lex either: articles and recitals both come
+    # from the OJ page (saved from the Publications Office copy). Annexes I-III are not loaded yet.
+    "nis2": {
+        "html": "nis2/DOC_1.html",
+        "out": "nis2.json",
+        "framework_code": "EU-NIS2",
+        "instrument": "Directive",
+        "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022L2555",
+        "version_label": "Official Journal text, OJ L 333, 27.12.2022, p. 80 (CELEX 32022L2555)",
+        # Art 41: Member States apply the transposed measures from 18 October 2024.
+        "effective_from": "2024-10-18",
+        "recitals_html": "nis2/DOC_1.html",
+        "recitals_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32022L2555",
+        "recitals_version_label": "Official Journal text, OJ L 333, 27.12.2022, p. 80 (CELEX 32022L2555)",
+        "recital_corrections": {},
+        "licence_name": "Commission Decision 2011/833/EU (reuse of Commission documents)",
+        "licence_url": "https://eur-lex.europa.eu/eli/dec/2011/833/oj",
+        "attribution": (
+            "© European Union, https://eur-lex.europa.eu, 1998–2026. Directive (EU) 2022/2555 of the "
+            "European Parliament and of the Council of 14 December 2022 on measures for a high common "
+            "level of cybersecurity across the Union (NIS 2 Directive) (OJ L 333, 27.12.2022, p. 80), "
+            "https://eur-lex.europa.eu/eli/dir/2022/2555/oj. Reused under Commission Decision "
+            "2011/833/EU. Split into recitals, chapters and articles for display; Annexes I to III are "
+            "not included; wording unchanged. Only the Official Journal text is authentic."
+        ),
+    },
 }
 
-_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+_VOID ={"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 _BLOCK = {"p", "div", "table", "tbody", "tr", "td", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6"}
 _SKIP_TAGS = {"script", "style", "template", "i"}
 # EUR-Lex furniture that isn't part of the legal text.
