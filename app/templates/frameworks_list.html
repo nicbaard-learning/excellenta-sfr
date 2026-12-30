@@ -12,7 +12,12 @@
 <div class="card">
   <div class="card-header">
     <span>All Frameworks</span>
-    <span class="badge primary">{{ total }} total</span>
+    <form method="get" action="/frameworks" id="fw-filter-form" class="fw-search">
+      <input type="search" name="q" id="fw-filter" value="{{ q }}"
+             placeholder="Search frameworks…" aria-label="Search frameworks"
+             autocomplete="off">
+    </form>
+    <span class="badge primary" id="fw-count">{% if q %}{{ shown }} of {{ total }}{% else %}{{ total }} total{% endif %}</span>
   </div>
   <div class="card-body table-wrap">
     <table>
@@ -27,7 +32,7 @@
       </thead>
       <tbody>
         {% for fw in frameworks %}
-        <tr>
+        <tr class="fw-row"{% if not fw.match %} style="display:none"{% endif %}>
           <td><code>{{ fw.code }}</code></td>
           <td>
             <a href="/frameworks/{{ fw.id }}">{{ fw.name }}</a>
@@ -39,8 +44,31 @@
           <td><a href="/frameworks/{{ fw.id }}">View →</a></td>
         </tr>
         {% endfor %}
+        <tr id="fw-none" {% if shown %}style="display:none"{% endif %}>
+          <td colspan="5" class="text-muted">No frameworks match your search.</td>
+        </tr>
       </tbody>
     </table>
   </div>
 </div>
+<script>
+(function () {
+  var input = document.getElementById("fw-filter");
+  var rows = document.querySelectorAll("tbody tr.fw-row");
+  var none = document.getElementById("fw-none");
+  var count = document.getElementById("fw-count");
+  input.addEventListener("input", function () {
+    var words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    var n = 0;
+    rows.forEach(function (tr) {
+      var text = tr.cells[0].textContent.toLowerCase() + " " + tr.cells[1].textContent.toLowerCase();
+      var ok = words.every(function (w) { return text.indexOf(w) !== -1; });
+      tr.style.display = ok ? "" : "none";
+      if (ok) n++;
+    });
+    none.style.display = n ? "none" : "";
+    count.textContent = words.length ? n + " of " + {{ total }} : {{ total }} + " total";
+  });
+})();
+</script>
 {% endblock %}

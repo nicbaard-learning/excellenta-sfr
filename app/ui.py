@@ -153,6 +153,7 @@ async def about(
 @router.get("/frameworks")
 async def framework_list(
     request: Request,
+    q: str | None = None,
     session: Session = Depends(get_session),
 ):
     """List all frameworks with summary counts."""
@@ -171,11 +172,18 @@ async def framework_list(
             "control_count": counts.get(fw.id, 0),
             "provisions": req_counts.get(fw.id, 0),
         })
+    text_done = sum(1 for i in items if i["provisions"] > 0)
+    words = (q or "").lower().split()
+    # Every row is rendered; rows that don't match ?q= are hidden, so the live
+    # filter can widen again when the box is cleared or changed.
+    for i in items:
+        i["match"] = all(w in f"{i['code']} {i['name']}".lower() for w in words)
+    shown = sum(1 for i in items if i["match"])
     return templates.TemplateResponse(
         request,
         "frameworks_list.html",
         {"request": request, "frameworks": items, "total": len(items),
-         "text_done": sum(1 for i in items if i["provisions"] > 0)},
+         "shown": shown, "q": (q or "").strip(), "text_done": text_done},
     )
 
 

@@ -115,6 +115,50 @@ def test_popia_conditions_nest_inside_parts_inside_chapters():
     assert max(d for d, _ in tree) >= 2, "conditions should sit two levels below their chapter"
 
 
+def _fw_rows(html):
+    # visible rows only: rows that don't match ?q= are rendered hidden
+    return html.count('<tr class="fw-row">')
+
+
+def test_frameworks_search_filters_by_code_and_name():
+    all_html = client.get("/frameworks").text
+    r = client.get("/frameworks", params={"q": "gdpr"})
+    assert r.status_code == 200
+    assert 'id="fw-filter"' in r.text and 'value="gdpr"' in r.text
+    assert 0 < _fw_rows(r.text) < _fw_rows(all_html)
+    assert "EU-GDPR" in r.text
+    # rows are all GDPR ones; the empty-state row stays hidden
+    assert 'id="fw-none" style="display:none"' in r.text
+
+
+def test_frameworks_search_matches_all_words_case_insensitively():
+    r = client.get("/frameworks", params={"q": "UK  gdpr"})
+    assert "EMEA-UK-GDPR" in r.text
+    # EU-GDPR is still in the page (so clearing the box can restore it) but hidden
+    assert '<tr class="fw-row" style="display:none">\n          <td><code>EU-GDPR</code>' in r.text
+
+
+def test_frameworks_search_unknown_term_shows_empty_state():
+    r = client.get("/frameworks", params={"q": "zzz-no-such-framework"})
+    assert r.status_code == 200
+    assert _fw_rows(r.text) == 0
+    assert "No frameworks match your search." in r.text
+    assert 'id="fw-none" style="display:none"' not in r.text
+    assert "0 of" in r.text
+    # all rows are still in the page, hidden, so the box can be cleared
+    assert r.text.count('<tr class="fw-row" style="display:none">') == _fw_rows(client.get("/frameworks").text)
+
+
+def test_frameworks_search_box_present_and_text_count_unchanged():
+    plain = client.get("/frameworks")
+    assert 'id="fw-filter"' in plain.text and "total</span>" in plain.text
+    marker = "frameworks with text loaded"
+    filtered = client.get("/frameworks", params={"q": "zzz-no-such-framework"})
+    assert marker in plain.text and marker in filtered.text
+    assert (plain.text.split(marker)[0].rsplit(": ", 1)[1]
+            == filtered.text.split(marker)[0].rsplit(": ", 1)[1])
+
+
 def test_static_rejects_path_traversal():
     r = client.get("/static/..%2f..%2fmain.py")
     assert r.status_code == 404
