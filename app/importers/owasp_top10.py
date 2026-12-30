@@ -31,9 +31,10 @@ VERSION = "OWASP Top 10:2025"
 LICENCE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
 
 ATTRIBUTION = (
-    "OWASP Top 10:2025, © OWASP Top 10 Team, https://top10.owasp.org/2025, "
-    "licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). "
-    "Reformatted for display; text unchanged. This copy is shared under the same licence."
+    "OWASP Top 10:2025, © 2021-2025 OWASP Top 10 Team, https://top10.owasp.org/2025/. "
+    "Licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); "
+    "the project site states CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). "
+    "Source: https://github.com/OWASP/Top10. Reformatted for display; text unchanged. This copy is shared under the same licence."
 )
 
 _FILE = re.compile(r"^A(\d{2})_2025-.+\.html$")
