@@ -381,3 +381,71 @@ def test_shipped_nis2_file_matches_source(nis2):
     if not path.exists():
         pytest.skip("data/requirements/nis2.json not built yet (python -m app.importers.eurlex nis2)")
     assert json.loads(path.read_text(encoding="utf-8")) == nis2
+
+
+CRA_PAGE = SOURCES_DIR / ACTS["cra"]["html"]
+
+
+@pytest.fixture(scope="module")
+def cra():
+    if not CRA_PAGE.exists():
+        pytest.skip(f"not saved: {CRA_PAGE}")
+    html, recitals = read_sources(ACTS["cra"])
+    return build_file(html, ACTS["cra"], recitals)
+
+
+def test_cra_has_every_recital_chapter_article_and_annex(cra):
+    reqs = cra["requirements"]
+    assert [r["number"] for r in reqs if r["kind"] == "recital"] == [str(n) for n in range(1, 131)]
+    assert [r["number"] for r in reqs if r["kind"] == "chapter"] == ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
+    articles = [r for r in reqs if r["kind"] == "article"]
+    assert [a["number"] for a in articles] == [str(n) for n in range(1, 72)]
+    assert all(a["title"] and a["text"] for a in articles)
+    # Annexes I-VIII: I, III and VIII are split by Part/Class, the others are one provision each.
+    annex_refs = [r["ref"] for r in reqs if r["ref"].startswith("annex")]
+    assert annex_refs == [
+        "annex1", "annex1-p1", "annex1-p2",
+        "annex2",
+        "annex3", "annex3-p1", "annex3-p2",
+        "annex4", "annex5", "annex6", "annex7",
+        "annex8", "annex8-p1", "annex8-p2", "annex8-p3", "annex8-p4",
+    ]
+    assert all(r["text"].strip() for r in reqs if r["kind"] == "schedule")
+    _validate(cra, "cra")
+
+
+def test_cra_annex_text_layout(cra):
+    by_ref = {r["ref"]: r for r in cra["requirements"]}
+    p1 = by_ref["annex1-p1"]["text"]
+    assert "(1) Products with digital elements shall be designed, developed and produced" in p1
+    assert "    (a) be made available on the market without known exploitable vulnerabilities;" in p1
+    # Peer points all start at the same column (first one used to sit at column 0, the rest indented).
+    assert "\n(2) On the basis of the cybersecurity risk assessment" in p1
+    assert "\n    (2) " not in p1 and "\n    (3) " not in p1
+    assert "\n2. " in by_ref["annex3-p1"]["text"] and "\n    2. " not in by_ref["annex3-p1"]["text"]
+    assert by_ref["annex1-p2"]["title"].startswith("Annex I, Part II")
+    a4 = by_ref["annex4"]
+    assert a4["title"] == "CRITICAL PRODUCTS WITH DIGITAL ELEMENTS"
+    assert "1. Hardware Devices with Security Boxes" in a4["text"]
+    assert "3. Smartcards or similar devices, including secure elements" in a4["text"]
+    assert "Directive (EU) 2019/944" in a4["text"].split("\n\n")[-1]  # footnote kept under the annex
+    assert "1. Name and type and any additional information" in by_ref["annex5"]["text"]
+
+
+def test_cra_text_is_clean(cra):
+    by_ref = {r["ref"]: r for r in cra["requirements"]}
+    assert by_ref["art71"]["title"] == "Entry into force and application"
+    assert "This Regulation shall apply from 11 December 2027." in by_ref["art71"]["text"]
+    assert cra["attribution"].startswith(
+        "Source: Regulation (EU) 2024/2847, OJ L, 20.11.2024, eur-lex.europa.eu. © European Union, 1998-2026."
+    )
+    for r in cra["requirements"]:
+        for marker in ("\xa0", "  )", "( ", "Article\xa0"):
+            assert marker not in (r.get("text") or "") + (r.get("title") or ""), (r["ref"], marker)
+
+
+def test_shipped_cra_file_matches_source(cra):
+    path = REQUIREMENTS_DIR / ACTS["cra"]["out"]
+    if not path.exists():
+        pytest.skip("data/requirements/cra.json not built yet (python -m app.importers.eurlex cra)")
+    assert json.loads(path.read_text(encoding="utf-8")) == cra

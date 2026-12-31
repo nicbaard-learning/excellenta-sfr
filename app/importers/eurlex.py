@@ -125,6 +125,31 @@ ACTS: dict[str, dict] = {
             "not included; wording unchanged. Only the Official Journal text is authentic."
         ),
     },
+    # The Cyber Resilience Act: OJ text from the Publications Office copy; recitals, articles and
+    # Annexes I-VIII all come from the one page.
+    "cra": {
+        "html": "cra/DOC_1.html",
+        "out": "cra.json",
+        "framework_code": "EU-CRA",
+        "annexes": True,  # load Annexes I-VIII (off for the other acts)
+        "instrument": "Regulation",
+        "source_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202402847",
+        "version_label": "Official Journal text, OJ L, 20.11.2024 (CELEX 32024R2847)",
+        # Art 71(2): applies from 11 December 2027 (Art 14 from 11 September 2026, Chapter IV from 11 June 2026).
+        "effective_from": "2027-12-11",
+        "recitals_html": "cra/DOC_1.html",
+        "recitals_url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=OJ:L_202402847",
+        "recitals_version_label": "Official Journal text, OJ L, 20.11.2024 (CELEX 32024R2847)",
+        "recital_corrections": {},
+        "licence_name": "Commission Decision 2011/833/EU (reuse of Commission documents)",
+        "licence_url": "https://eur-lex.europa.eu/eli/dec/2011/833/oj",
+        "attribution": (
+            "Source: Regulation (EU) 2024/2847, OJ L, 20.11.2024, eur-lex.europa.eu. "
+            "© European Union, 1998-2026. Reused under Commission Decision 2011/833/EU. "
+            "Split into recitals, chapters, articles and annexes for display; wording unchanged. "
+            "Only the Official Journal text is authentic."
+        ),
+    },
 }
 
 _VOID ={"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
@@ -259,12 +284,16 @@ def render(node: Node, indent: str = "", tables: bool | str = False) -> list[str
         if text:
             lines.append(indent + text)
 
+    table_indent: str | None = None  # indent chosen for a run of consecutive tables (peer points)
+
     for ch in node.children:
         if isinstance(ch, str):
             buf.append(ch)
             continue
         if _skipped(ch):
             continue
+        if not (tables and ch.tag == "table" and "grid-container" not in ch.classes):
+            table_indent = None
         if "grid-container" in ch.classes:
             # A list point: "(a)" in column 1, its text (maybe with sub-points) in column 2.
             flush()
@@ -272,6 +301,13 @@ def render(node: Node, indent: str = "", tables: bool | str = False) -> list[str
             point = _clean(inline_text(col1)) if col1 else ""
             body = render(col2, indent + INDENT) if col2 else []
             lines.extend(_attach(point, body, indent) if point else body)
+        elif "oj-enumeration-spacing" in ch.classes:
+            # An annex point: "1." and its text in two inline paragraphs.
+            flush()
+            ps = [c for c in ch.children if isinstance(c, Node) and c.tag == "p"]
+            if len(ps) != 2:
+                raise ValueError("unexpected annex point layout")
+            lines.append(indent + _clean(inline_text(ps[0])) + " " + _clean(inline_text(ps[1])))
         elif ch.tag == "span" and "no-parag" in ch.classes:
             # Paragraph number ("1.") followed by the paragraph's block.
             flush()
@@ -280,7 +316,10 @@ def render(node: Node, indent: str = "", tables: bool | str = False) -> list[str
             flush()
             # OJ lists sit beside their lead-in line, not inside it: indent them under it.
             # (Inside a list point, tables="cell": its text is already indented.)
-            lines.extend(_render_table(ch, indent + INDENT if lines and tables is True else indent))
+            # Every table in a run of peers (annex points) takes the first one's indent.
+            if table_indent is None:
+                table_indent = indent + INDENT if lines and tables is True else indent
+            lines.extend(_render_table(ch, table_indent))
         elif ch.tag in _BLOCK:
             flush()
             if label:
@@ -346,6 +385,7 @@ def build_requirements(html: str, act: dict) -> list[dict]:
             m_cpt = re.fullmatch(r"cpt_([IVXLC]+)", el_id)
             m_sct = re.fullmatch(r"cpt_([IVXLC]+)\.sct_(\d+|[IVXLC]+)", el_id)
             m_art = re.fullmatch(r"art_(\d+)", el_id)
+            m_anx = re.fullmatch(r"anx_([IVXLC]+)", el_id)
             if m_cpt:
                 ref = f"ch{_roman_to_int(m_cpt.group(1))}"
                 items.append({
@@ -364,6 +404,8 @@ def build_requirements(html: str, act: dict) -> list[dict]:
                     "parent_ref": parent_ref,
                 })
                 walk(ch, ref)
+            elif m_anx and act.get("annexes"):
+                items.extend(_annex_items(ch, m_anx.group(1), act, oj_notes))
             elif m_art:
                 number = m_art.group(1)
                 title_div = next(
@@ -396,6 +438,71 @@ def build_requirements(html: str, act: dict) -> list[dict]:
 
     body = next((n for n in root.iter() if n.attrs.get("id") == "docHtml"), root)
     walk(body, None)
+    return items
+
+
+def _annex_text(nodes: list, oj_notes: dict[str, str]) -> str:
+    """Plain text of a run of annex blocks, with the footnotes they cite added below."""
+    holder = Node("div", {}, list(nodes))
+    # Annex points are three-column rows: an empty indent cell, "(1)", the text. Drop the empty
+    # cell so they read like the two-column lists in the articles. (Only here: articles unchanged.)
+    for tr in holder.iter():
+        if tr.tag == "tr":
+            tds = [c for c in tr.children if isinstance(c, Node) and c.tag == "td"]
+            if len(tds) == 3 and not _clean(inline_text(tds[0])):
+                tr.children.remove(tds[0])
+    text = "\n".join(render(holder, tables=True))
+    cited = [
+        a.attrs["id"] for a in holder.iter()
+        if a.tag == "a" and a.attrs.get("id", "").startswith("ntc") and a.attrs["id"] in oj_notes
+    ]
+    if cited:
+        text += "\n\n" + "\n".join(oj_notes[c] for c in cited)
+    return text
+
+
+def _annex_items(div: Node, roman: str, act: dict, oj_notes: dict[str, str]) -> list[dict]:
+    """One annex of an Official Journal act.
+
+    An annex without "Part"/"Class" headings is one provision (kind "schedule"). One with them
+    becomes a heading (kind "part") with one provision per Part or Class under it.
+    """
+    instrument = act["instrument"]
+    n = _roman_to_int(roman)
+    ref = f"annex{n}"
+    titles = [c for c in div.children if isinstance(c, Node) and "oj-doc-ti" in c.classes]
+    title = _clean(inline_text(titles[1])) if len(titles) > 1 else ""
+    # Footnote paragraphs and rules sit inside the annex div; they are added back per citing block.
+    body = [
+        c for c in div.children
+        if isinstance(c, Node) and "oj-doc-ti" not in c.classes and "oj-note" not in c.classes and c.tag != "hr"
+    ]
+    url = f"{act['source_url']}#anx_{roman}"
+    groups: list[tuple[str, list]] = []
+    for c in body:
+        if "oj-ti-grseq-1" in c.classes:
+            groups.append((_clean(inline_text(c)), []))
+        elif groups:
+            groups[-1][1].append(c)
+        elif _clean(inline_text(c)) or c.tag != "p":
+            groups.append(("", [c]))  # text before any Part heading (or none at all)
+    if not groups or all(not g[0] for g in groups):
+        return [{
+            "ref": ref, "instrument": instrument, "kind": "schedule", "number": f"Annex {roman}",
+            "title": title, "text": _annex_text(body, oj_notes), "source_url": url,
+        }]
+    if groups[0][0] == "":
+        raise ValueError(f"Annex {roman}: text before the first Part heading is not handled")
+    items = [{
+        "ref": ref, "instrument": instrument, "kind": "part", "number": None,
+        "title": f"Annex {roman}: {title}",
+    }]
+    for i, (heading, nodes) in enumerate(groups, 1):
+        items.append({
+            "ref": f"{ref}-p{i}", "instrument": instrument, "kind": "schedule", "number": None,
+            "parent_ref": ref, "title": f"Annex {roman}, {heading}",
+            "text": _annex_text(nodes, oj_notes), "source_url": url,
+        })
     return items
 
 
