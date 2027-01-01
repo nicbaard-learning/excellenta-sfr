@@ -150,6 +150,48 @@ ACTS: dict[str, dict] = {
             "Only the Official Journal text is authentic."
         ),
     },
+    # The AI Act: original OJ text from the Publications Office copy (recitals, articles and
+    # Annexes I-XIII on one page). Amended by Regulation (EU) 2026/1744; that is not applied here.
+    "ai-act": {
+        "html": "ai-act/DOC_1.html",
+        "out": "ai-act.json",
+        "framework_code": "EU-AI-Act",
+        "annexes": True,
+        "instrument": "Regulation",
+        "source_url": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+        "version_label": "Official Journal text, OJ L, 12.7.2024 (CELEX 32024R1689)",  # column is 100 chars
+        # Art 113: applies from 2 August 2026 (Chapters I-II from 2 February 2025, some others later).
+        "effective_from": "2026-08-02",
+        "recitals_html": "ai-act/DOC_1.html",
+        "recitals_url": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj",
+        "recitals_version_label": "Official Journal text, OJ L, 12.7.2024 (CELEX 32024R1689)",
+        "recital_corrections": {},
+        "licence_name": "Commission Decision 2011/833/EU (reuse of Commission documents)",
+        "licence_url": "https://eur-lex.europa.eu/eli/dec/2011/833/oj",
+        "amending": {
+            "html": "ai-act-omnibus/DOC_1.html",
+            "ref": "amendments-2026-1744",
+            "instrument": "Amending Regulation (EU) 2026/1744",
+            "source_url": "https://eur-lex.europa.eu/eli/reg/2026/1744/oj",
+            "version_label": "Official Journal text, OJ L, 24.7.2026 (CELEX 32026R1744)",
+            # Art 4: in force on the third day after publication (24.7.2026).
+            "effective_from": "2026-07-27",
+            "title": (
+                "Amendments made to this Regulation by Regulation (EU) 2026/1744 (Digital Omnibus on AI), "
+                "in force 27 July 2026. The articles, annexes and recitals above are the original text "
+                "and are not changed here."
+            ),
+        },
+        "attribution": (
+            "Source: Regulation (EU) 2024/1689, OJ L, 12.7.2024, eur-lex.europa.eu. "
+            "© European Union, 1998-2026. Reused under Commission Decision 2011/833/EU. "
+            "The recitals, chapters, articles and annexes are the original Official Journal text; they do "
+            "not include the amendments made by Regulation (EU) 2026/1744 (OJ L, 24.7.2026), whose "
+            "Article 1 points (1) to (43) and Article 4 are reproduced in the last section. "
+            "Split into recitals, chapters, sections, articles and annexes for display; wording "
+            "unchanged. Only the Official Journal text is authentic."
+        ),
+    },
 }
 
 _VOID ={"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
@@ -481,7 +523,11 @@ def _annex_items(div: Node, roman: str, act: dict, oj_notes: dict[str, str]) -> 
     groups: list[tuple[str, list]] = []
     for c in body:
         if "oj-ti-grseq-1" in c.classes:
-            groups.append((_clean(inline_text(c)), []))
+            if groups and groups[-1][0] and not groups[-1][1]:
+                # A heading straight after a heading ("Section 1" / its title): one heading.
+                groups[-1] = (f"{groups[-1][0]} — {_clean(inline_text(c))}", [])
+            else:
+                groups.append((_clean(inline_text(c)), []))
         elif groups:
             groups[-1][1].append(c)
         elif _clean(inline_text(c)) or c.tag != "p":
@@ -562,22 +608,128 @@ def build_recitals(html: str, act: dict) -> list[dict]:
     return items
 
 
-def build_file(html: str, act: dict, recitals_html: str | None = None) -> dict:
+def build_amendments(html: str, act: dict) -> list[dict]:
+    """A record of the changes an amending act makes to this act, from the amending act's OJ page.
+
+    One heading, then one provision per numbered point of the amending act's Article 1 (the points
+    that amend this act) and one for its entry-into-force article. The original provisions are not
+    touched. Articles that amend other regulations are not included.
+    """
+    am = act["amending"]
+    instrument = am["instrument"]
+    root = parse_html(html)
+    oj_notes = _oj_notes(root)
+    art1 = next((n for n in root.iter() if n.attrs.get("id") == "art_1"), None)
+    if art1 is None:
+        raise ValueError("amending act: Article 1 not found")
+    items = [{
+        "ref": am["ref"], "instrument": instrument, "kind": "part", "number": None, "title": am["title"],
+    }]
+
+    def cited_notes(node: Node) -> str:
+        cited = [a.attrs["id"] for a in node.iter()
+                 if a.tag == "a" and a.attrs.get("id", "").startswith("ntc") and a.attrs["id"] in oj_notes]
+        return "\n\n" + "\n".join(oj_notes[c] for c in cited) if cited else ""
+
+    for table in art1.children:
+        if not isinstance(table, Node) or table.tag != "table":
+            continue
+        row = next((n for n in table.iter() if n.tag == "tr"), None)
+        cells = [c for c in row.children if isinstance(c, Node) and c.tag == "td"] if row else []
+        m = re.fullmatch(r"\((\d+)\)", _clean(inline_text(cells[0]))) if len(cells) >= 2 else None
+        if not m:
+            continue
+        n = m.group(1)
+        text = "\n".join(render(cells[1], tables=True)) + cited_notes(cells[1])
+        first = text.split("\n", 1)[0].strip().rstrip(":;").strip()
+        items.append({
+            "ref": f"{am['ref']}-p{n}", "instrument": instrument, "kind": "schedule", "number": f"({n})",
+            "parent_ref": am["ref"], "title": f"Point ({n}): {first[:1].upper()}{first[1:]}"[:250],
+            "text": text, "source_url": f"{am['source_url']}#art_1",
+        })
+    numbers = [int(i["number"].strip("()")) for i in items[1:]]
+    if numbers != list(range(1, len(numbers) + 1)) or not numbers:
+        raise ValueError(f"amending act: points of Article 1 not consecutive: {numbers}")
+    art4 = next((n for n in root.iter() if n.attrs.get("id") == "art_4"), None)
+    if art4 is not None:
+        title_div = next((c for c in art4.children if isinstance(c, Node) and c.attrs.get("id") == "art_4.tit_1"), None)
+        items.append({
+            "ref": f"{am['ref']}-art4", "instrument": instrument, "kind": "schedule", "number": "Article 4",
+            "parent_ref": am["ref"], "title": _clean(inline_text(title_div)) if title_div else "Entry into force",
+            "text": "\n".join(render(art4, tables=True)), "source_url": f"{am['source_url']}#art_4",
+        })
+    return items
+
+
+def mark_amended(requirements: list[dict], act: dict, amendment_items: list[dict]) -> None:
+    """Flag the original provisions that the amending act changes (status "pending_amendment").
+
+    The provision keeps its original wording; the note says it was amended and where the change is.
+    Points that only insert new articles or annexes have nothing to flag. The target is read from
+    the start of each point ("Article 25 is amended", "In Article 6, ...", "In Annex VIII, section B").
+    """
+    am = act["amending"]
+    by_ref = {r["ref"]: r for r in requirements}
+    hits: dict[str, list[str]] = {}
+    for item in amendment_items:
+        if item.get("parent_ref") != am["ref"] or not item["ref"].split("-p")[-1].isdigit():
+            continue  # the heading and the entry-into-force article
+        n = item["number"]
+        head = item["title"].split(": ", 1)[1]
+        m = re.match(r"(?:In )?Article (\d+)\b", head, re.I)
+        if m:
+            refs = [f"art{m.group(1)}"]
+        else:
+            m = re.match(r"(?:In )?Annex ([IVXLC]+)\b(?:, section ([A-C])\b)?", head, re.I)
+            if not m:
+                continue
+            base = f"annex{_roman_to_int(m.group(1).upper())}"
+            letter = m.group(2)
+            if letter:
+                refs = [f"{base}-p{'ABC'.index(letter.upper()) + 1}"]
+            else:
+                refs = [r["ref"] for r in requirements if r["ref"] == base or r["ref"].startswith(base + "-p")]
+                refs = [r for r in refs if by_ref[r]["kind"] == "schedule"]
+        for ref in refs:
+            if ref not in by_ref:
+                raise ValueError(f"amending act: point {n} names {ref}, which is not in the act")
+            hits.setdefault(ref, []).append(n)
+    for ref, points in hits.items():
+        item = by_ref[ref]
+        item["status"] = "pending_amendment"
+        item["status_note"] = (
+            f"Amended by Regulation (EU) 2026/1744, Article 1, point{'s' if len(points) > 1 else ''} "
+            f"{', '.join(points)} (in force 27 July 2026). This is the original wording; "
+            f"the changes are in the last section, \"Amendments made to this Regulation\"."
+        )
+
+
+def build_file(html: str, act: dict, recitals_html: str | None = None, amendments_html: str | None = None) -> dict:
     requirements = build_requirements(html, act)
     if recitals_html is not None:
         requirements = build_recitals(recitals_html, act) + requirements
+    defaults = {
+        act["instrument"]: {
+            "source_url": act["source_url"],
+            "version_label": act["version_label"],
+            "effective_from": act["effective_from"],
+        }
+    }
+    if amendments_html is not None:
+        amendment_items = build_amendments(amendments_html, act)
+        mark_amended(requirements, act, amendment_items)
+        requirements = requirements + amendment_items
+        am = act["amending"]
+        defaults[am["instrument"]] = {
+            "source_url": am["source_url"], "version_label": am["version_label"],
+            "effective_from": am["effective_from"],
+        }
     return {
         "framework_code": act["framework_code"],
         "licence_name": act["licence_name"],
         "licence_url": act["licence_url"],
         "attribution": act["attribution"],
-        "defaults": {
-            act["instrument"]: {
-                "source_url": act["source_url"],
-                "version_label": act["version_label"],
-                "effective_from": act["effective_from"],
-            }
-        },
+        "defaults": defaults,
         "requirements": requirements,
     }
 
@@ -591,6 +743,12 @@ def read_sources(act: dict) -> tuple[str, str | None]:
     return html, recitals
 
 
+def read_amendments(act: dict) -> str | None:
+    """The saved page of the act that amends this one, or None if the act has none."""
+    am = act.get("amending")
+    return (SOURCES_DIR / am["html"]).read_text(encoding="utf-8") if am else None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build a framework text file from a saved EUR-Lex page.")
     parser.add_argument("act", choices=sorted(ACTS))
@@ -598,7 +756,7 @@ def main() -> None:
 
     act = ACTS[args.act]
     html, recitals_html = read_sources(act)
-    data = build_file(html, act, recitals_html)
+    data = build_file(html, act, recitals_html, read_amendments(act))
     out = REQUIREMENTS_DIR / act["out"]
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     kinds: dict[str, int] = {}

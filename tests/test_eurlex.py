@@ -10,7 +10,9 @@ import json
 
 import pytest
 
-from app.importers.eurlex import ACTS, SOURCES_DIR, build_file, build_recitals, build_requirements, read_sources
+from app.importers.eurlex import (
+    ACTS, SOURCES_DIR, build_file, build_recitals, build_requirements, read_amendments, read_sources,
+)
 from app.importers.requirements import REQUIREMENTS_DIR, _validate
 
 SAMPLE = """
@@ -449,3 +451,97 @@ def test_shipped_cra_file_matches_source(cra):
     if not path.exists():
         pytest.skip("data/requirements/cra.json not built yet (python -m app.importers.eurlex cra)")
     assert json.loads(path.read_text(encoding="utf-8")) == cra
+
+
+AI_PAGE = SOURCES_DIR / ACTS["ai-act"]["html"]
+ROMANS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII"]
+
+
+@pytest.fixture(scope="module")
+def ai_act():
+    if not AI_PAGE.exists():
+        pytest.skip(f"not saved: {AI_PAGE}")
+    html, recitals = read_sources(ACTS["ai-act"])
+    return build_file(html, ACTS["ai-act"], recitals, read_amendments(ACTS["ai-act"]))
+
+
+def test_ai_act_has_every_recital_chapter_article_and_annex(ai_act):
+    reqs = ai_act["requirements"]
+    assert [r["number"] for r in reqs if r["kind"] == "recital"] == [str(n) for n in range(1, 181)]
+    assert [r["number"] for r in reqs if r["kind"] == "chapter"] == ROMANS
+    articles = [r for r in reqs if r["kind"] == "article"]
+    assert [a["number"] for a in articles] == [str(n) for n in range(1, 114)]
+    assert all(a["title"] and a["text"] for a in articles)
+    # Every annex I-XIII is present, either as one provision or as a heading with Parts under it.
+    for n in range(1, 14):
+        assert any(r["ref"] == f"annex{n}" for r in reqs), f"annex{n}"
+    empty = [r["ref"] for r in reqs if r["kind"] == "schedule" and not r["text"].strip()]
+    assert not empty, empty
+    _validate(ai_act, "ai-act")
+
+
+def test_ai_act_amendments_record(ai_act):
+    reqs = ai_act["requirements"]
+    am = ACTS["ai-act"]["amending"]["ref"]
+    head = next(r for r in reqs if r["ref"] == am)
+    assert head["kind"] == "part" and "2026/1744" in head["title"]
+    points = [r for r in reqs if r.get("parent_ref") == am]
+    # Article 1 has points (1)-(43); plus the entry-into-force article.
+    assert [r["number"] for r in points[:-1]] == [f"({n})" for n in range(1, 44)]
+    assert points[-1]["ref"] == f"{am}-art4" and "third day" in points[-1]["text"]
+    assert all(r["text"].strip() and r["title"] for r in points)
+    joined = " ".join(r["text"] for r in points)
+    assert "Article 4a" in joined and "ANNEX XIV" in joined.upper()
+    # The original provisions come first; the record is last.
+    assert reqs.index(head) > max(i for i, r in enumerate(reqs) if r["ref"] == "art113")
+    assert ai_act["defaults"]["Amending Regulation (EU) 2026/1744"]["effective_from"] == "2026-07-27"
+
+
+def test_ai_act_fields_fit_the_database_columns(ai_act):
+    from app.models.requirement import FrameworkRequirement
+
+    limits = {
+        c.name: c.type.length for c in FrameworkRequirement.__table__.columns
+        if getattr(c.type, "length", None)
+    }
+    for r in [{**ai_act["defaults"].get(i["instrument"], {}), **i} for i in ai_act["requirements"]]:
+        for key, value in r.items():
+            if key in limits and isinstance(value, str):
+                assert len(value) <= limits[key], (r["ref"], key, len(value), limits[key])
+
+
+def test_ai_act_amended_provisions_are_flagged(ai_act):
+    by_ref = {r["ref"]: r for r in ai_act["requirements"]}
+    flagged = {r["ref"] for r in ai_act["requirements"] if r.get("status") == "pending_amendment"}
+    # Articles the points name; inserted articles (4a, 60a, 75a-d, Annex XIV) have nothing to flag.
+    assert {"art1", "art2", "art3", "art4", "art5", "art6", "art113", "art111", "art99"} <= flagged
+    assert "art7" not in flagged and "art4a" not in by_ref
+    assert by_ref["art2"]["status_note"].startswith(
+        "Amended by Regulation (EU) 2026/1744, Article 1, points (2), (3) (in force 27 July 2026)."
+    )
+    # Annex I: all Parts; Annex VIII: Section B only.
+    assert {"annex1-p1", "annex1-p2", "annex8-p2"} <= flagged
+    assert "annex8-p1" not in flagged and "annex8-p3" not in flagged
+    assert "annex3-p1" not in flagged
+    # Only original provisions are flagged, and their wording is unchanged.
+    assert all(not r["ref"].startswith("amendments-") for r in ai_act["requirements"] if r["ref"] in flagged)
+
+
+def test_ai_act_text_is_clean(ai_act):
+    by_ref = {r["ref"]: r for r in ai_act["requirements"]}
+    assert by_ref["art113"]["title"] == "Entry into force and application"
+    assert "shall apply from 2 August 2026" in by_ref["art113"]["text"]
+    assert by_ref["annex11-p1"]["title"].startswith(
+        "Annex XI, Section 1 — Information to be provided by all providers"
+    )
+    assert "2026/1744" in ai_act["attribution"]
+    for r in ai_act["requirements"]:
+        for marker in ("\xa0", "  )", "( ", "Article\xa0"):
+            assert marker not in (r.get("text") or "") + (r.get("title") or ""), (r["ref"], marker)
+
+
+def test_shipped_ai_act_file_matches_source(ai_act):
+    path = REQUIREMENTS_DIR / ACTS["ai-act"]["out"]
+    if not path.exists():
+        pytest.skip("data/requirements/ai-act.json not built yet (python -m app.importers.eurlex ai-act)")
+    assert json.loads(path.read_text(encoding="utf-8")) == ai_act
